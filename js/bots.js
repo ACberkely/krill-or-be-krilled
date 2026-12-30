@@ -3,6 +3,7 @@
   const node = typeof module !== 'undefined';
   const Gear = node ? require('./gear.js') : root.KrillGear;
   const S = node ? require('./sim.js') : root.KrillSim;
+  const Maps = node ? require('./maps.js') : root.KrillMaps;
   const A = node ? require('./answers.js') : root.KrillAnswers;
   const NAMES = ['Shrimpson', 'Prawn Solo', 'Clawdia', 'Sir Pinch', 'Kelpie', 'Bubbles', 'Old Gill', 'Moby', 'Scampi', 'Barnaby'];
 
@@ -22,6 +23,10 @@
       let s = 1 + rnd() * .8;
       if (slot === 'weapon') s += kit.weapon ? 0 : 3;
       if (old) s += (it.tier - old.tier) * .8 - .4;
+      // Two or three of a family is worth chasing.
+      const next = JSON.parse(JSON.stringify(kit)); Gear.equip(next, it);
+      const now = Gear.combos(kit), then = Gear.combos(next);
+      for (const k in then) if (then[k] > (now[k] || 0)) s += then[k] === 2 ? .3 : then[k] === 3 ? .7 : 0;
       if (s > bs) { bs = s; best = i; }
     });
     return best;
@@ -30,6 +35,7 @@
   function think(sim, p, dt, mem) {
     const i = p.input, h = Math.hypot;
     if (!sim.alive(p)) return;
+    if (mem.dummy) return; // practice targets just float there
     mem.t = (mem.t || 0) - dt;
     const foes = sim.players.filter(o => o !== p && sim.alive(o) && o.ink <= 0);
     if (mem.t <= 0) { // reconsider a few times a second, not every frame
@@ -67,12 +73,21 @@
     const c = h(p.x, p.y), z = sim.zone;
     if (c > z - 70) { const k = Math.min(3, 1 + (c - z + 70) / 50); mx -= p.x / (c || 1) * k; my -= p.y / (c || 1) * k; }
     for (const o of sim.corals) {
+      if (o.gone) continue;
       const dx = p.x - o.x, dy = p.y - o.y, d = h(dx, dy) || 1, gap = d - o.r - S.PR;
       if (gap < 45) { const k = (45 - gap) / 45; mx += dx / d * k - dy / d * k * mem.side; my += dy / d * k + dx / d * k * mem.side; }
     }
     for (const f of sim.fields) {
       const dx = p.x - f.x, dy = p.y - f.y, d = h(dx, dy) || 1;
       if (f.own !== p && d < (f.kind === 'mine' ? 95 : f.r + 20)) { mx += dx / d * .9; my += dy / d * .9; }
+    }
+    for (const v of sim.layout.vents || []) {
+      if (!Maps.ventAt(v, sim.t) || !mem.side) continue;
+      const dx = p.x - v.x, dy = p.y - v.y, d = h(dx, dy) || 1; if (d < v.r + 30) { mx += dx / d * 1.6; my += dy / d * 1.6; }
+    }
+    for (const j of sim.layout.jellies || []) {
+      const q = Maps.jellyAt(j, sim.t + .3), dx = p.x - q.x, dy = p.y - q.y, d = h(dx, dy) || 1;
+      if (d < j.r + 75) { mx += dx / d * 1.3; my += dy / d * 1.3; }
     }
     const m = h(mx, my); if (m > 1) { mx /= m; my /= m; }
     i.mx = mx; i.my = my;

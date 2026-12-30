@@ -5,8 +5,8 @@
   const node = typeof module !== 'undefined';
   const need = (f, g) => (node ? require(f) : root[g]);
   const Gear = need('./gear.js', 'KrillGear'), Bots = need('./bots.js', 'KrillBots');
-  const A = need('./answers.js', 'KrillAnswers'), S = need('./sim.js', 'KrillSim'), QS = need('./questions.js', 'KRILL_QUESTIONS');
-  const ROUNDS = 10, MAX = 8, ANSWER_MS = 25000, PICK_MS = 18000, SHOW_MS = 6000, ARMORY_MS = 9000;
+  const A = need('./answers.js', 'KrillAnswers'), S = need('./sim.js', 'KrillSim'), Maps = need('./maps.js', 'KrillMaps'), QS = need('./bank.js', 'KRILL_QUESTIONS');
+  const ROUNDS = 10, MAX = 8, ANSWER_MS = 25000, PICK_MS = 18000, SHOW_MS = 6000, ARMORY_MS = 10000, WIN_MS = 3200, FIGHTS = 3, TO_WIN = 2;
   const COLORS = ['#ff6b4a', '#4fd1ff', '#d8ff5e', '#ff8fd0', '#a98bff', '#ffc23d', '#3fe0a0', '#f3f0e6'];
   const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14) || 'Krill';
 
@@ -52,6 +52,9 @@
       const names = Bots.NAMES.slice().sort(() => this.rnd() - .5);
       for (let k = 0; k < this.bots && this.players.length < MAX; k++) this.players.push(this.make(names[k], true));
       this.players.forEach(p => { p.kit = Gear.newKit(); p.tiers = []; p.mem = {}; });
+      this.players.forEach(p => { p.wins = p.kills = p.dealt = p.lastSeat = 0; });
+      this.fight = 0; this.maps = Maps.MAPS.map((m, i) => i); // three different arenas a match
+      for (let i = this.maps.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [this.maps[i], this.maps[j]] = [this.maps[j], this.maps[i]]; }
       this.round = 0; this.roster(); this.question();
       return true;
     }
@@ -135,14 +138,36 @@
         this.players.forEach(p => { if (p.offer && !p.picked) this.pick(p, 0); });
         if (this.round < ROUNDS) this.question(); else this.armory();
       } else if (this.phase === 'armory') this.arena();
+      else if (this.phase === 'won') { if (this.players.some(p => p.wins >= TO_WIN) || this.fight >= FIGHTS) this.finish(); else this.armory(); }
     }
+    /* Best of three. Two round wins take the match; if three krill win one each, knockouts then damage decide. */
+    standings() { return this.players.slice().sort((a, b) => b.wins - a.wins || b.kills - a.kills || b.dealt - a.dealt); }
     armory() {
-      this.enter('armory', ARMORY_MS);
-      this.all({ t: 'armory', ms: this.left, kits: this.players.map(p => ({ id: p.id, kit: p.kit, tiers: p.tiers })) });
+      this.enter('armory', ARMORY_MS * this.fast); this.fight++;
+      const map = Maps.MAPS[this.maps[this.fight - 1]];
+      this.all({ t: 'armory', ms: this.left, fight: this.fight, of: FIGHTS, map: { id: map.id, name: map.name, note: map.note },
+        kits: this.standings().map(p => ({ id: p.id, kit: p.kit, wins: p.wins, kills: p.kills })) });
     }
     arena() {
-      this.phase = 'arena'; this.sim = new S.Sim(this.players, this.rnd); this.acc = 0; this.snapN = 0;
-      this.all({ t: 'arena', corals: this.sim.corals, kits: this.sim.players.map(p => ({ id: p.id, kit: p.kit, speed: p.st.speed })) });
+      const map = this.maps[this.fight - 1], seats = this.players.slice().sort(() => this.rnd() - .5);
+      this.phase = 'arena'; this.players.forEach(p => { p.mem = {}; }); this.sim = new S.Sim(seats, this.rnd, Maps.MAPS[map]); this.sendArena(Maps.MAPS[map]);
+    }
+    sendArena(map) {
+      this.acc = 0; this.snapN = 0;
+      this.all({ t: 'arena', fight: this.fight, map: map.id, mapName: map.name, layout: this.sim.layout, practice: this.sim.practice, kits: this.sim.players.map(p => ({ id: p.id, kit: p.kit, speed: p.st.speed })) });
+    }
+    /* A tank with floating targets, for trying things out. */
+    practice() {
+      this.players = this.humans; this.players[0].kit = Gear.newKit(); this.fight = 0;
+      ['Target', 'Drifter', 'Sparring'].forEach((n, i) => { const p = this.make(n, true); p.kit.weapon = i === 2 ? { id: 'bubble', tier: 0 } : null; p.mem = { dummy: true }; this.players.push(p); });
+      this.roster(); this.phase = 'arena'; this.sim = new S.Sim(this.players, this.rnd, Maps.PRACTICE, true); this.sim.countdown = 0;
+      this.sim.players.forEach((p, i) => { p.x = [0, 210, -150, 330][i]; p.y = [120, -90, -200, -330][i]; });
+      this.sendArena(Maps.PRACTICE);
+    }
+    spar(on) { this.players[3].mem = on ? {} : { dummy: true }; Object.assign(this.sim.players[3].input, { mx: 0, my: 0, fire: false }); }
+    wear(kit) {
+      const p = this.players[0]; p.kit = kit; const s = this.sim.players[0]; this.sim.dress(s, kit);
+      this.send(p, { t: 'kit', id: p.id, kit, speed: s.st.speed });
     }
     input(p, m) {
       if (this.phase !== 'arena' || p.bot) return;
@@ -156,7 +181,10 @@
     }
     tickArena(ms) {
       const DT = 1 / 60;
-      this.acc = Math.min(this.acc + ms / 1000, .25);
+      if (this.sim.practice) { const d = this.sim.players[2]; d.input.mx = this.sim.t % 5 < 2.5 ? .5 : -.5; }
+      // Once every person is out, hurry the bots along.
+      const watching = !this.sim.practice && this.humans.length && this.humans.every(p => this.sim.players.find(o => o.id === p.id).out);
+      this.acc = Math.min(this.acc + ms / 1000 * (watching ? 2.5 : 1), .25);
       let snap = false;
       while (this.acc >= DT) {
         this.acc -= DT;
@@ -166,12 +194,17 @@
         if (this.sim.over) break;
       }
       if (snap || this.sim.over) { const s = this.sim.snapshot(); s.t = 's'; this.all(s); }
-      if (this.sim.over) this.finish();
+      if (this.sim.over) this.roundOver();
+    }
+    roundOver() {
+      const win = this.players.find(p => p.id === this.sim.outOrder[this.sim.outOrder.length - 1]);
+      for (const s of this.sim.players) { const p = this.players.find(o => o.id === s.id); p.kills += s.kills; p.dealt += Math.round(s.dealt); }
+      win.wins++; this.enter('won', WIN_MS * this.fast);
+      this.all({ t: 'won', id: win.id, fight: this.fight, wins: win.wins, last: win.wins >= TO_WIN || this.fight >= FIGHTS });
     }
     finish() {
       this.phase = 'end';
-      const order = this.sim.outOrder.slice().reverse();
-      this.ranking = order.map(id => { const s = this.sim.players.find(p => p.id === id); return { id, kills: s.kills, dealt: Math.round(s.dealt), kit: s.kit }; });
+      this.ranking = this.standings().map(p => ({ id: p.id, wins: p.wins, kills: p.kills, dealt: p.dealt, kit: p.kit }));
       this.all({ t: 'end', ranking: this.ranking });
     }
     /* A message from a player. Everything in it is untrusted. */
@@ -184,7 +217,7 @@
     }
   }
 
-  const api = { Host, ROUNDS, MAX, COLORS, cleanName };
+  const api = { Host, ROUNDS, FIGHTS, MAX, COLORS, cleanName };
   root.KrillHost = api;
   if (node) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

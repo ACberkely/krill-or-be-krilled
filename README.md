@@ -4,7 +4,9 @@ A trivia game that ends in a fight, inspired by [Krillion](https://krillion.io).
 
 1. Everyone gets the same question and 25 seconds to type one answer.
 2. The rarer your answer, the stronger the gear you choose from, and the more of it you see.
-3. After ten rounds, everyone drops into the arena with what they picked. Three lives each, and the last krill swimming wins.
+3. After ten rounds, everyone fights a best of three with what they picked, in a different arena each time. Two round wins take the match. If three krill win one each, knockouts decide.
+
+Each piece of gear belongs to one of five families. Two different pieces of a family give a bonus, and three give a big one. The practice tank on the title screen lets you try everything first.
 
 Play alone against bots, or host a room and send friends the four-letter code. Up to eight krill fit in a match.
 
@@ -35,13 +37,16 @@ The host's browser also decides the results, so a determined host could cheat. P
 
 | File | What's in it |
 |---|---|
-| `js/questions.js` | Questions and answers, sorted into six rarity tiers |
+| `js/questions.js` | Hand-written questions and answers, sorted into six rarity tiers |
+| `js/bank.js` | Generated: 23 more questions, and tens of thousands of extra accepted answers. Made by `tools/build_bank.py`, so don't edit it by hand |
+| `js/maps.js` | The five arenas and their hazards |
 | `js/gear.js` | Every item, its numbers, and how many choices each tier gets |
 | `js/sim.js` | Arena rules |
 | `js/bots.js` | How bots answer, choose and fight |
 | `js/host.js` | The order of a match, and the timers |
 | `js/net.js` | Rooms |
-| `js/art.js`, `js/scene.js` | Drawing |
+| `js/models.js`, `js/scene3d.js` | The 3D krill, gear, arenas and effects |
+| `js/art.js`, `js/scene.js` | Small icons, and a flat version for browsers without WebGL (add `?flat` to the address to see it) |
 | `js/main.js`, `css/style.css` | Screens and controls |
 
 To add a question, copy a line in `js/questions.js`. An answer that isn't listed is rejected, so include every right answer you can think of. Rarity is a judgement about how well known each answer is, not a count of what players typed.
@@ -50,4 +55,8 @@ Run the tests with `npm test`. They need Node 20 or newer and nothing else.
 
 ## Licences for bundled files
 
-PeerJS is MIT licensed (`vendor/peerjs-LICENSE.txt`). The Bowlby One and Atkinson Hyperlegible fonts use the SIL Open Font License (`fonts/OFL-LICENSES.txt`).
+PeerJS and three.js are MIT licensed (`vendor/peerjs-LICENSE.txt`, `vendor/three.LICENSE`). The Bowlby One and Atkinson Hyperlegible fonts use the SIL Open Font License (`fonts/OFL-LICENSES.txt`).
+
+## Where the extra answers come from
+
+City names are from [GeoNames](https://www.geonames.org) (CC BY 4.0), through the `all-the-cities` package. Other lists draw on [WordNet](https://wordnet.princeton.edu) (© Princeton University), [dariusk/corpora](https://github.com/dariusk/corpora) (CC0), and the `world-countries`, `pokemon` and `an-array-of-english-words` packages. The `wordfreq` library helped rank how common words are.

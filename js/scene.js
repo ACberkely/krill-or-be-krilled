@@ -1,5 +1,7 @@
 /* The canvas behind everything: the sea on the way down, then the arena. */
 (function (root) {
+  if (root.KrillScene) return; // the 3D view is running
+  const Maps = root.KrillMaps;
   const { krill, shade, INK } = root.KrillArt, S = root.KrillSim, { TIERS } = root.KrillGear;
   const TAU = Math.PI * 2, cv = document.getElementById('sea'), c = cv.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -61,14 +63,14 @@
 
   /* ---- arena ---- */
   function startArena(msg, roster) {
-    A = { corals: msg.corals.map((o, i) => ({ ...o, art: coral(o, i) })), info: new Map(), snaps: [], parts: [], texts: [], rings: [], zaps: [], me: null, cam: { x: 0, y: 0, s: 1 }, offset: null, flash: new Map() };
+    A = { corals: msg.layout.corals.map((o, i) => ({ ...o, art: coral(o, i) })), map: msg.layout, T: 0, info: new Map(), snaps: [], parts: [], texts: [], rings: [], zaps: [], me: null, cam: { x: 0, y: 0, s: 1 }, offset: null, flash: new Map() };
     for (const k of msg.kits) { const p = roster.find(q => q.id === k.id) || { name: '?', color: '#ffffff' }; A.info.set(k.id, { ...p, kit: k.kit, speed: k.speed }); }
     mode = 'arena'; goal = depth = 1;
   }
   function coral(o, i) { // each coral is pre-drawn once
     const k = document.createElement('canvas'), q = 2, P = o.r + 22; k.width = k.height = P * 2 * q;
     const g = k.getContext('2d'); g.scale(q, q); g.translate(P, P);
-    const col = ['#c2456b', '#d9713c', '#7d4fb0', '#2f8f86'][i % 4];
+    const col = o.kind === 'keg' ? '#d8362f' : o.kind === 'hull' || o.kind === 'mast' || o.kind === 'crate' ? '#8d6240' : ['#c2456b', '#d9713c', '#7d4fb0', '#2f8f86'][i % 4];
     g.fillStyle = 'rgba(0,8,14,.4)'; g.beginPath(); g.ellipse(6, 10, o.r + 6, o.r + 4, 0, 0, TAU); g.fill();
     const n = Math.round(o.r / 4.5);
     for (const [r0, f, sz] of [[.8, -.45, .34], [.62, -.2, .3], [.36, 0, .28], [.1, .22, .24]]) {
@@ -115,6 +117,7 @@
     // Draw slightly in the past so there is always a snapshot on each side to blend between.
     const at = now - .06; let i = n - 1; while (i > 0 && A.snaps[i].at > at) i--;
     const a = A.snaps[i], b = A.snaps[Math.min(n - 1, i + 1)], f = b === a ? 0 : Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))), last = A.snaps[n - 1];
+    A.T = last.c > 0 ? 0 : last.T + Math.min(.1, now - last.at); A.corals.forEach((o, k) => { o.gone = last.k.includes(k); });
     const pos = q => { const o = a.by.get(q[0]) || q; return Math.hypot(o[1] - q[1], o[2] - q[2]) > 200 ? { x: q[1], y: q[2], aim: q[5] } : { x: o[1] + (q[1] - o[1]) * f, y: o[2] + (q[2] - o[2]) * f, aim: lerpAngle(o[5], q[5], f) }; };
 
     const mine = last.by.get(me); let cam = A.cam, focus = null;
@@ -125,7 +128,7 @@
         if (Math.hypot(mine[1] - m.x, mine[2] - m.y) > 220) { m.x = mine[1]; m.y = mine[2]; m.vx = m.vy = 0; }
         // Predict our own movement so steering feels instant, and lean towards the host's version.
         if (last.c > 0 || fl & 24) { m.vx = mine[3]; m.vy = mine[4]; } else S.steer(m, input.x, input.y, A.info.get(me).speed * (fl & 2 ? 1.25 : 1), dt);
-        m.x += m.vx * dt; m.y += m.vy * dt;
+        const [cx, cy] = last.c > 0 ? [0, 0] : Maps.push(A.map, m.x, m.y, A.T); m.x += (m.vx + cx) * dt; m.y += (m.vy + cy) * dt;
         const lag = now - last.at, k = 1 - Math.exp(-(fl & 24 ? 25 : 7) * dt);
         m.x += (mine[1] + mine[3] * lag - m.x) * k; m.y += (mine[2] + mine[4] * lag - m.y) * k;
         S.collide(m, A.corals); focus = m;
@@ -154,7 +157,9 @@
       c.strokeStyle = '#ff5d8f'; c.lineWidth = 5; c.setLineDash([26, 18]); c.lineDashOffset = -t * 40; c.beginPath(); c.arc(0, 0, Math.max(0, z), 0, TAU); c.stroke(); c.setLineDash([]);
     }
     for (const q of last.f) field(q);
-    for (const o of A.corals) c.drawImage(o.art.k, o.x - o.art.P, o.y - o.art.P, o.art.P * 2, o.art.P * 2);
+    for (const v of A.map.vents || []) { const h = Maps.ventAt(v, A.T); c.fillStyle = `rgba(255,${h >= 1 ? 190 : 90},40,${.15 + h * .6})`; c.beginPath(); c.arc(v.x, v.y, v.r, 0, TAU); c.fill(); }
+    for (const j of A.map.jellies || []) { const p = Maps.jellyAt(j, A.T); c.fillStyle = 'rgba(255,154,213,.75)'; c.beginPath(); c.arc(p.x, p.y, j.r, 0, TAU); c.fill(); }
+    for (const o of A.corals) if (!o.gone) c.drawImage(o.art.k, o.x - o.art.P, o.y - o.art.P, o.art.P * 2, o.art.P * 2);
 
     for (const q of last.p) {
       const fl = q[10]; if (fl & 96) continue;
@@ -224,7 +229,8 @@
     set(m, d) { mode = m; if (d != null) goal = d; if (m !== 'arena') A = null; },
     crew(list, id) { crew = list; me = id; },
     startArena, snap,
-    /* Where on screen our krill is, so the mouse can aim relative to it. */
-    selfOnScreen() { return A && A.me ? { x: W / 2 + (A.me.x - A.cam.x) * A.cam.s, y: H / 2 + (A.me.y - A.cam.y) * A.cam.s } : { x: W / 2, y: H / 2 }; },
+    dress(id, kit, speed) { if (A && A.info.get(id)) Object.assign(A.info.get(id), { kit, speed }); },
+    /* The direction from our krill to a point on the screen. */
+    aimAt(px, py) { return A && A.me ? Math.atan2(py - H / 2 - (A.me.y - A.cam.y) * A.cam.s, px - W / 2 - (A.me.x - A.cam.x) * A.cam.s) : 0; },
   };
 })(window);

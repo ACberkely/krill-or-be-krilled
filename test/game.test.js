@@ -1,11 +1,12 @@
 const test = require('node:test'), assert = require('node:assert');
-const QS = require('../js/questions.js'), A = require('../js/answers.js'), Gear = require('../js/gear.js');
+const QS = require('../js/bank.js'), A = require('../js/answers.js'), Gear = require('../js/gear.js');
 const { Host } = require('../js/host.js'), { Sim, zoneAt } = require('../js/sim.js');
+const { MAPS } = require('../js/maps.js');
 const seeded = s => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
 const find = p => QS.find(q => q.prompt === p);
 
 test('every question has six filled tiers and no answer in two places', () => {
-  assert.ok(QS.length >= 20);
+  assert.ok(QS.length >= 100);
   for (const q of QS) {
     assert.equal(q.tiers.length, 6, q.prompt);
     const seen = new Map();
@@ -59,8 +60,11 @@ test('a match is ten different questions, then the arena, then a full ranking', 
     const { h, log } = play(s, 5);
     assert.equal(h.phase, 'end', 'seed ' + s);
     const qs = log.filter(m => m.t === 'q'); assert.equal(qs.length, 10); assert.equal(new Set(qs.map(q => q.prompt)).size, 10);
-    assert.equal(log.filter(m => m.t === 'arena').length, 1);
+    const fights = log.filter(m => m.t === 'arena'); assert.ok(fights.length === 2 || fights.length === 3); assert.equal(new Set(fights.map(f => f.map)).size, fights.length);
+    const wins = log.filter(m => m.t === 'won'); assert.equal(wins.length, fights.length);
     const rank = log.find(m => m.t === 'end').ranking; assert.equal(new Set(rank.map(r => r.id)).size, 6);
+    assert.equal(rank.reduce((a, r) => a + r.wins, 0), fights.length); assert.ok(rank[0].wins >= rank[1].wins);
+    assert.equal(rank[0].wins === 2 || fights.length === 3, true);
   }
 });
 
@@ -92,6 +96,39 @@ test('junk from the network is ignored', () => {
 test('the safe water closes completely, so idle players still finish', () => {
   assert.equal(zoneAt(1e4), 0);
   const kit = Gear.newKit(); for (let i = 0; i < 10; i++) Gear.equip(kit, { id: 'leech', tier: 5 }); Gear.equip(kit, { id: 'jelly', tier: 5 });
-  const s = new Sim([{ id: 1, kit }, { id: 2, kit }], seeded(2)); let n = 0; while (!s.over && n++ < 60 * 400) s.step(1 / 60);
-  assert.ok(s.over); assert.ok(s.t < 300);
+  for (const map of MAPS) {
+    const s = new Sim([{ id: 1, kit }, { id: 2, kit }], seeded(2), map); let n = 0; while (!s.over && n++ < 60 * 400) s.step(1 / 60);
+    assert.ok(s.over, map.name); assert.ok(s.t < 300);
+  }
+});
+
+test('published lists are accepted, but only the hand-ranked answers are shown', () => {
+  const m = (p, s) => A.match(find(p), s);
+  assert.ok(m('Name a city or town in the United States', 'Palo Alto')); assert.ok(m('Name a river', 'river thames')); assert.ok(m('Name a lake', 'Como'));
+  assert.equal(m('Name a type of cheese', 'cheddar cheese').name, 'Cheddar'); assert.equal(m('Name a fruit', 'cherries').name, 'Cherry');
+  assert.equal(m('Name an insect', 'spider'), null); assert.equal(m('Name a mammal', 'eagle'), null);
+  for (const q of QS) for (const tier of A.index(q).byTier) assert.ok(tier.every(e => !e.extra));
+});
+
+test('two of a family give a bonus, and repeats do not count twice', () => {
+  const kit = Gear.newKit(); Gear.equip(kit, { id: 'snail', tier: 0 }); Gear.equip(kit, { id: 'snail', tier: 0 });
+  assert.equal(Gear.combos(kit).storm, 1); const before = Gear.stats(kit).rate;
+  Gear.equip(kit, { id: 'anem', tier: 0 }); assert.equal(Gear.combos(kit).storm, 2); assert.ok(Gear.stats(kit).rate > before);
+  assert.ok(Object.values(Gear.GEAR).every(g => Gear.SETS[g.set]));
+});
+
+test('shooting a powder keg blows it up, and it comes back', () => {
+  const s = new Sim([{ id: 1, kit: Gear.newKit() }, { id: 2, kit: Gear.newKit() }], seeded(5), MAPS.find(m => m.id === 'wreck')); s.countdown = 0; s.practice = true;
+  const keg = s.corals.find(c => c.kind === 'keg'), [a, b] = s.players;
+  a.x = keg.x + 100; a.y = keg.y; a.input.aim = Math.PI; a.input.fire = true; b.x = keg.x; b.y = keg.y + 70;
+  for (let i = 0; i < 30; i++) s.step(1 / 60);
+  assert.ok(keg.gone); assert.ok(b.hp < b.st.hp || b.respawn > 0); a.input.fire = false;
+  a.x = b.x = -600; for (let i = 0; i < 60 * 22; i++) s.step(1 / 60); assert.ok(!keg.gone);
+});
+
+test('the practice tank never ends and lets you change gear', () => {
+  const got = [], h = new Host({ send: (id, m) => got.push(m), rnd: seeded(3) }); const p = h.join('Me'); h.practice(); h.spar(true);
+  const kit = Gear.newKit(); Gear.equip(kit, { id: 'lance', tier: 5 }); h.wear(kit);
+  for (let i = 0; i < 60 * 200; i++) { h.receive(p.id, { t: 'in', x: 0, y: 0, a: i / 50, f: true }); h.tick(1000 / 60); }
+  assert.equal(h.phase, 'arena'); assert.equal(h.sim.players[0].wid, 'lance'); assert.equal(h.sim.players[0].lives, 3); assert.ok(got.some(m => m.t === 'kit'));
 });
