@@ -186,9 +186,9 @@
       for (let i = 0; i < 8; i++) { const a = i * 2.4, d = Math.sqrt(i / 8) * r * .72, h = r * (1.25 - i * .08) * (.8 + rnd() * .4), w = r * (.24 - i * .008), tl = [Math.sin(a) * .22 * d / r, 0, -Math.cos(a) * .22 * d / r]; ps.push([G.cyl(w, w * .72, h, 14, true), i % 2 ? c : tint(c, .2), [Math.cos(a) * d, h / 2, Math.sin(a) * d], tl], [G.ring(w, w * .2, 16), tint(c, .55), [Math.cos(a) * d * 1.12, h, Math.sin(a) * d * 1.12], [Math.PI / 2 + tl[0], tl[2], 0]], [G.cyl(w * .9, w * .9, 1, 14), tint(c, -.8), [Math.cos(a) * d * 1.1, h * .93, Math.sin(a) * d * 1.1], tl]); }
       put(ps);
     } else if (o.kind === 'hull') {
-      const a = Math.atan2(o.y, o.x), g = new T.Group(), ps = []; for (let k = 0; k < 5; k++) ps.push([G.box(9, 15, 172 * (.95 - (k === 4 ? rnd() * .45 : 0))), k % 2 ? '#7a5232' : '#8d6240', [Math.sin(k * .5) * 5, 8 + k * 15.5, (rnd() - .5) * 8], [0, (rnd() - .5) * .04, -.07 * k]]);
-      for (const z of [-42, 42]) ps.push([G.box(12, 92, 12), '#5a3a22', [9, 44, z], [0, 0, -.13]]); for (let k = 0; k < 6; k++) ps.push([G.ball(1.8, 6, 5), '#cfd8da', [-6, 9 + (k % 3) * 31, k < 3 ? -42 : 42]]); ps.push([G.ball(13, 10, 8), '#3f8a6a', [2, 6, rnd() * 80 - 40], [0, 0, 0], [1.2, .5, 1]]);
-      const m = mesh(ps, MATTE); g.add(m); g.rotation.y = -a; out.add(g);
+      const a = Math.atan2(o.hy, o.hx) - Math.PI / 2, g = new T.Group(), ps = []; for (let k = 0; k < 5; k++) ps.push([G.box(16, 16, 176 * (1 - (k === 4 ? rnd() * .45 : 0))), k % 2 ? '#7a5232' : '#8d6240', [Math.sin(k * .5) * 5, 8 + k * 15.5, 0], [0, (rnd() - .5) * .02, -.07 * k]]);
+      for (const z of [-42, 42]) ps.push([G.box(20, 96, 13), '#5a3a22', [6, 44, z], [0, 0, -.13]]); for (let k = 0; k < 6; k++) ps.push([G.ball(1.8, 6, 5), '#cfd8da', [-6, 9 + (k % 3) * 31, k < 3 ? -42 : 42]]); ps.push([G.ball(13, 10, 8), '#3f8a6a', [2, 6, rnd() * 80 - 40], [0, 0, 0], [1.2, .5, 1]]);
+      const m = mesh(ps, MATTE); g.add(m); g.rotation.y = -a; g.scale.z = Math.hypot(o.hx, o.hy) / 86; out.add(g);
     } else if (o.kind === 'mast') {
       put([[G.cyl(15, 20, 150, 14), '#8d6240', [0, 55, 0], [.08, 0, .06]], [G.cyl(44, 32, 20, 18, true), '#7a5232', [2, 92, 2]], [G.cyl(40, 40, 4, 18), '#5a3a22', [2, 84, 2]], [G.ring(45, 3), '#5a3a22', [2, 102, 2], [Math.PI / 2, 0, 0]], [lump(58, 2, .12, rnd), '#5c6b78', [0, -14, 0], [0, 0, 0], [1, .55, 1]], ...[30, 45, 60].map(y => [G.ring(19, 2.4, 18), '#d9c08a', [0, y, 0], [Math.PI / 2, 0, 0]])], MATTE);
     } else if (o.kind === 'keg') {

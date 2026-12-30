@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert');
 const QS = require('../js/bank.js'), A = require('../js/answers.js'), Gear = require('../js/gear.js');
 const { Host } = require('../js/host.js'), { Sim, zoneAt } = require('../js/sim.js');
-const { MAPS } = require('../js/maps.js');
+const Maps = require('../js/maps.js'), { MAPS } = Maps;
 const seeded = s => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
 const find = p => QS.find(q => q.prompt === p);
 
@@ -131,4 +131,34 @@ test('the practice tank never ends and lets you change gear', () => {
   const kit = Gear.newKit(); Gear.equip(kit, { id: 'lance', tier: 5 }); h.wear(kit);
   for (let i = 0; i < 60 * 200; i++) { h.receive(p.id, { t: 'in', x: 0, y: 0, a: i / 50, f: true }); h.tick(1000 / 60); }
   assert.equal(h.phase, 'arena'); assert.equal(h.sim.players[0].wid, 'lance'); assert.equal(h.sim.players[0].lives, 3); assert.ok(got.some(m => m.t === 'kit'));
+});
+
+test('nothing gets through a barrier: not a dash, a shot or a claw', () => {
+  const kit = Gear.newKit(); Gear.equip(kit, { id: 'claw', tier: 5 }); Gear.equip(kit, { id: 'jet', tier: 5 });
+  for (const map of MAPS) for (let seed = 1; seed < 4; seed++) {
+    const s = new Sim([{ id: 1, kit }, { id: 2, kit: Gear.newKit() }], seeded(seed), map, true), [a, b] = s.players; s.countdown = 0;
+    s.layout.vents = s.layout.jellies = []; s.layout.current = 0; b.st.hp = b.hp = 1e9;
+    for (const c of s.corals.filter(o => o.kind !== 'keg')) {
+      const ang = c.hx != null ? Math.atan2(c.hx, -c.hy) : 1, out = c.r + 34, at = k => [c.x + Math.cos(ang) * k, c.y + Math.sin(ang) * k];
+      [a.x, a.y] = at(-out); [b.x, b.y] = at(out); a.vx = a.vy = b.vx = b.vy = a.dashCd = a.dashT = 0; const hp = b.hp;
+      Object.assign(a.input, { mx: Math.cos(ang), my: Math.sin(ang), aim: ang, fire: true, dash: true });
+      for (let i = 0; i < 12; i++) {
+        s.step(1 / 60);
+        for (const o of s.corals) if (!o.gone) assert.ok(Maps.gapTo(o, a.x, a.y) > 21, map.name + ' ' + o.kind);
+        assert.ok((a.x - c.x) * Math.cos(ang) + (a.y - c.y) * Math.sin(ang) < 0, map.name + ': swam through a ' + c.kind);
+      }
+      if (c.r > 15 || c.hx != null) assert.equal(b.hp, hp, 'clawed through a ' + c.kind);
+    }
+  }
+  // The two halves of the wreck have no gaps between their planks.
+  const hull = MAPS.find(m => m.id === 'wreck').make(seeded(1)).corals.filter(c => c.hx != null);
+  for (let i = 0; i < hull.length; i++) if (i % 6 < 5) assert.ok(Math.hypot(hull[i].x + hull[i].hx - hull[i + 1].x + hull[i + 1].hx, hull[i].y + hull[i].hy - hull[i + 1].y + hull[i + 1].hy) < 2);
+});
+
+test('controls: a key does one job, and damaged settings are ignored', () => {
+  const C = require('../js/controls.js'); C.reset(); assert.equal(C.actionOf('KeyW'), 'up');
+  assert.equal(C.set('dash', 0, 'KeyW'), 'up'); assert.equal(C.actionOf('KeyW'), 'dash'); assert.deepEqual(C.binds.up, ['', 'ArrowUp']);
+  C.load('{"binds":{"up":["KeyI",""],"fire":[1,2],"dash":["Escape",""]},"turn":99}');
+  assert.deepEqual(C.binds.up, ['KeyI', '']); assert.deepEqual(C.binds.fire, C.DEFAULTS.fire); assert.deepEqual(C.binds.dash, C.DEFAULTS.dash); assert.equal(C.turn, 1);
+  C.load('not json'); assert.deepEqual(C.binds, C.DEFAULTS); assert.equal(C.label('ShiftLeft'), 'Shift');
 });

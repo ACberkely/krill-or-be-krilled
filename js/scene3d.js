@@ -24,7 +24,7 @@
       for (const [k, w] of [['position', 3], ['aCol', 4], ['aSize', 1]]) { const a = new T.BufferAttribute(new Float32Array(n * w), w); a.setUsage(T.DynamicDrawUsage); g.setAttribute(k, a); }
       const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: add, blending: add ? T.AdditiveBlending : T.NormalBlending, uniforms: { map: { value: K.dot }, uS: { value: 1 } },
         vertexShader: 'attribute vec4 aCol;attribute float aSize;varying vec4 vC;uniform float uS;void main(){vC=aCol;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=aSize*uS/-p.z;}',
-        fragmentShader: `uniform sampler2D map;varying vec4 vC;void main(){float a=texture2D(map,gl_PointCoord).a;${add ? 'a=pow(a,.8);' : 'a=smoothstep(.02,.5,a);'}gl_FragColor=vec4(${add ? 'vC.rgb' : 'pow(vC.rgb,vec3(.4545))'},vC.a*a);}` });
+        fragmentShader: `uniform sampler2D map;varying vec4 vC;void main(){float a=texture2D(map,gl_PointCoord).a;${add ? 'a=pow(a,.8);' : 'a=smoothstep(.02,.5,a);'}gl_FragColor=vec4(${add ? 'vC.rgb' : 'pow(vC.rgb,vec3(.4545))'},vC.a*a*${add ? '1.' : '.62'});}` });
       this.m = new T.Points(g, m); this.m.frustumCulled = false; this.m.renderOrder = add ? 6 : 5; scene.add(this.m); this.col = new Map();
     }
     add(x, y, z, vx, vy, vz, size, life, col, drag = 3, grow = 0) {
@@ -79,7 +79,7 @@
     const home = mode === 'home'; depth += (goal - depth) * Math.min(1, dt * 1.3); const f = Math.min(2.999, depth * 3), i = Math.floor(f), fog = SEA[i][1].clone().lerp(SEA[i + 1][1], f - i);
     back.material.uniforms.d.value = depth; back.material.uniforms.asp.value = W / H; sea.fog.color.copy(fog); uni.uCaustic.value = .4 * (1 - depth); uni.uRim.value.copy(SEA[i][0]).lerp(SEA[i + 1][0], f - i).lerp(new T.Color('#4fe0ff'), depth * .5); uni.uRimPow.value = .5;
     seaSun.intensity = 2.4 - depth * .7; seaHemi.intensity = 1 - depth * .25;
-    const px = calm.matches ? 0 : point.x * 24, py = calm.matches ? 0 : -point.y * 14; cam.fov = 36; cam.position.set(px, py, 900); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
+    const px = calm.matches ? 0 : point.x * 24, py = calm.matches ? 0 : -point.y * 14; cam.clearViewOffset(); cam.fov = 36; cam.position.set(px, py, 900); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
     const vh = 2 * 900 * Math.tan(Math.PI / 10), vw = vh * W / H, u = vh / H; // u: world units per screen pixel at z = 0
     descended += dt * (home ? 0 : 16) + Math.max(0, goal - depth) * dt * 900;
     cliff.visible = !home; for (const g of cliffs) { const y = ((g.userData.y + descended) % 2070 + 2070) % 2070 - 1035; g.position.set(g.userData.side * (vw * .5 * 1.32 + 120), y, g.userData.z); }
@@ -127,17 +127,20 @@
     RR.forEach((r, i) => { for (let k = 0; k <= N; k++) { const a = k / N * TAU, x = Math.cos(a) * r * S.R, z = Math.sin(a) * r * S.R; pos.push(x, hgt(x, z), z); if (i && k < N) { const p = (i - 1) * (N + 1) + k, q = i * (N + 1) + k; idx.push(p, p + 1, q, p + 1, q + 1, q); } } });
     const fg = new T.BufferGeometry(); fg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); fg.setIndex(idx); fg.computeVertexNormals(); if (fg.attributes.normal.getY(200) < 0) { fg.setIndex(idx.map((v, i) => idx[i - i % 3 + [0, 2, 1][i % 3]])); fg.computeVertexNormals(); }
     A.floorU = { uD: { value: new T.Color(L.fog).lerp(new T.Color(L.rock), .35) }, uA: { value: new T.Color(L.sand[0]) }, uB: { value: new T.Color(L.sand[1]) }, uC: { value: new T.Color(L.sand[2]) }, uZone: { value: S.R }, uR: { value: S.R } }; const floor = new T.Mesh(fg, wet(new T.MeshLambertMaterial({ color: '#ffffff' }), { floor: A.floorU, rim: 0 })); floor.receiveShadow = true; sc.add(floor);
+    A.hgt = hgt;
     // scenery nobody bumps into
     const o = new T.Object3D(), many = (geo, mat, n, put, shadow) => { const m = new T.InstancedMesh(geo, mat, n); let k = 0; for (let i = 0; i < n; i++) if (put(i) !== false) { o.updateMatrix(); m.setMatrixAt(k, o.matrix); m.setColorAt(k++, new T.Color(put.col || '#ffffff')); } m.count = k; m.castShadow = !!shadow; m.receiveShadow = true; m.frustumCulled = false; sc.add(m); return m; };
-    const clear = (x, z, r) => A.corals.every(q => Math.hypot(q.x - x, q.y - z) > q.r + r) && !(A.map.vents || []).some(v => Math.hypot(v.x - x, v.y - z) < v.r + r);
-    const rockG = K.lump(40, 1, .2, rnd); const putRock = i => { const a = i / 74 * TAU + rnd() * .05, d = S.R + 26 + (i % 2) * 46 + rnd() * 18, s = .8 + rnd() * 1.1; o.position.set(Math.cos(a) * d, 8 + (i % 2) * 26, Math.sin(a) * d); o.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6); o.scale.set(s, s * .85, s); putRock.col = tint(L.rock, rnd() * .3 - .2); }; many(rockG, wet(new T.MeshStandardMaterial({ roughness: .9, flatShading: true })), 74, putRock, true);
+    const clear = (x, z, r) => A.corals.every(q => Maps.gapTo(q, x, z) > r) && !(A.map.vents || []).some(v => Math.hypot(v.x - x, v.y - z) < v.r + r);
+    const rockG = K.lump(40, 1, .2, rnd); const putRock = i => { const inner = i < 84, a = (inner ? i / 84 : (i - 84) / 40) * TAU + rnd() * .02, s = inner ? 1.15 + rnd() * .35 : 1.2 + rnd() * .9, d = S.R + (inner ? 24 + s * 16 : 100 + rnd() * 20); o.position.set(Math.cos(a) * d, inner ? 16 : 50, Math.sin(a) * d); o.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6); o.scale.set(s, s * .85, s); putRock.col = tint(L.rock, rnd() * .3 - .2); }; many(rockG, wet(new T.MeshStandardMaterial({ roughness: .9, flatShading: true })), 124, putRock, true);
     const putPeb = () => { const a = rnd() * TAU, d = Math.sqrt(rnd()) * S.R * .98, s = .1 + rnd() * .22; o.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); o.rotation.set(rnd() * 6, rnd() * 6, 0); o.scale.set(s, s * .6, s); putPeb.col = tint(L.rock, rnd() * .5 - .1); if (!clear(o.position.x, o.position.z, 0)) return false; }; many(rockG, wet(new T.MeshStandardMaterial({ roughness: .9, flatShading: true })), 190, putPeb);
     const blade = K.merge([0, 1, 2, 3, 4, 5, 6].map(i => [G.ball(5, 7, 6), tint('#ffffff', -.12 * (i % 3)), [Math.cos(i * 2.4) * 8, 17 + (i % 3) * 6, Math.sin(i * 2.4) * 8], [Math.sin(i) * .3, i, Math.cos(i) * .3], [.85, 4 + (i % 3) * 1.2, .3]])), swayM = wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: T.DoubleSide }), { sway: .16 });
     const putGrass = i => { const rimSide = i % 3 === 0, a = rnd() * TAU, d = rimSide ? S.R + 20 + rnd() * 130 : Math.sqrt(rnd()) * S.R * .96, s = (rimSide ? 1.4 : .55) + rnd() * .6; o.position.set(Math.cos(a) * d, rimSide ? hgt(Math.cos(a) * d, Math.sin(a) * d) - 4 : -2, Math.sin(a) * d); o.rotation.set(0, rnd() * 6, 0); o.scale.set(s, s * (.8 + rnd() * .5), s); putGrass.col = tint(L.grass[i % 3 ? (rnd() * 3) | 0 : 0], rnd() * .2 - .1); if (!rimSide && !clear(o.position.x, o.position.z, 6)) return false; }; many(blade, swayM, 190, putGrass);
     const kelpG = K.merge([[G.tube(Array.from({ length: 9 }, (_, i) => [Math.sin(i * 1.3) * 2, i * 24, Math.cos(i * 1.3) * 2]), 2.4, 20, 5), '#c9f0cf'], ...Array.from({ length: 9 }, (_, i) => [G.ball(9, 9, 6), i % 2 ? '#ffffff' : '#d9ffe0', [Math.sin(i * 1.3) * 7, 12 + i * 21, Math.cos(i * 1.3) * 4], [.2, i * 1.1, Math.sin(i * 1.3) * .7], [1.1, 1.5, .28]])]), putKelp = () => { const a = rnd() * TAU, d = S.R + 70 + rnd() * 210; if (Math.sin(a) > .45) return false; const s = .7 + rnd() * .7; o.position.set(Math.cos(a) * d, hgt(Math.cos(a) * d, Math.sin(a) * d) - 8, Math.sin(a) * d); o.rotation.set(0, rnd() * 6, 0); o.scale.setScalar(s); putKelp.col = tint(L.grass[0], rnd() * .2 - .15); }; many(kelpG, wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: T.DoubleSide }), { sway: .13 }), 90, putKelp);
+    // the near side is only planted for shift lock, because from above it would hide the fight
+    const putNear = i => { const a = .4 + (i / 44) * 2.35 + rnd() * .04, d = S.R + 110 + rnd() * 170; o.position.set(Math.cos(a) * d, hgt(Math.cos(a) * d, Math.sin(a) * d) - 8, Math.sin(a) * d); o.rotation.set(0, rnd() * 6, 0); o.scale.setScalar(.7 + rnd() * .7); putNear.col = tint(L.grass[0], rnd() * .2 - .15); }; A.behind = many(kelpG, wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: T.DoubleSide }), { sway: .13 }), 44, putNear);
     for (let i = 0; i < 11; i++) { const a = i / 11 * TAU + rnd() * .3, d = S.R + 150 + rnd() * 80, big = prop({ kind: { reef: ['coral', 'tube', 'brain'], wreck: ['rock', 'crate', 'rock'], vents: ['basalt'], current: ['pillar', 'rock'], abyss: ['crystal', 'shroom'] }[msg.map || 'reef'][i % (msg.map === 'vents' ? 1 : msg.map === 'current' || msg.map === 'abyss' ? 2 : 3)], r: 60 + rnd() * 50, x: 1, y: 0 }, rnd); if (Math.sin(a) > .6) continue; big.position.set(Math.cos(a) * d, hgt(Math.cos(a) * d, Math.sin(a) * d) - 12, Math.sin(a) * d); big.rotation.y = rnd() * 6; sc.add(big); }
     if (msg.map === 'reef') for (let i = 0; i < 14; i++) { const a = rnd() * TAU, d = rnd() * S.R * .9, s = K.item('star', (i % 4) + 1); s.position.set(Math.cos(a) * d - 14 * .8, 1, Math.sin(a) * d); s.scale.set(.8, .4, .8); sc.add(s); }
-    A.corals.forEach(q => { const p = prop(q, rnd); p.position.set(q.x, 0, q.y); if (q.kind !== 'hull') p.rotation.y = rnd() * 6; sc.add(p); q.model = p; });
+    A.corals.forEach(q => { const p = prop(q, rnd); fit(p, q); p.position.set(q.x, 0, q.y); if (q.kind !== 'hull') p.rotation.y = rnd() * 6; sc.add(p); q.model = p; });
     for (const v of A.map.vents || []) { const g = new T.Group(); g.position.set(v.x, 0, v.y); const lip = mesh(Array.from({ length: 13 }, (_, i) => { const a = i / 13 * TAU; return [K.lump(15 + (i % 3) * 5, 1, .2, rnd), tint('#4a4050', (i % 4) * .06), [Math.cos(a) * (v.r + 4), 1, Math.sin(a) * (v.r + 4)], [0, 0, 0], [1, .55, 1]]; }), K.FLAT); const hot = flat(discG, '#ff6a1f', .2), core = flat(discG, '#ffd98a', 0); hot.scale.set(v.r, 1, v.r); hot.position.y = 2; core.scale.set(v.r * .55, 1, v.r * .55); core.position.y = 3; const cg = G.cyl(v.r * .92, v.r * .7, 230, 28, true), cc = []; for (let i = 0; i < cg.attributes.position.count; i++) { const k = cg.attributes.position.getY(i) > 0 ? 0 : 1; cc.push(k, k, k); } cg.setAttribute('color', new T.Float32BufferAttribute(cc, 3)); const col = new T.Mesh(cg, new T.MeshBasicMaterial({ vertexColors: true, color: '#ff8a3a', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); col.position.y = 115; g.add(lip, hot, core, col); sc.add(g); A.vents.push({ v, hot, core, col }); }
     (A.map.jellies || []).forEach((j, i) => { const m = K.jelly(['#8fd8ff', '#ff9ad5', '#a6ffcf'][i % 3], j.r), pool = flat(discG, ['#2f8fd0', '#c04a90', '#30b080'][i % 3], .2); pool.material.map = null; pool.scale.set(150, 1, 150); sc.add(m); const s = glow(['#5fc0ff', '#ff7ac5', '#6fffb5'][i % 3], 380, .2); sc.add(s); A.jellies.push({ j, m, s }); });
     A.hot = new Sparks(sc, 900, true); A.fog = new Sparks(sc, 260, false);
@@ -145,6 +148,12 @@
     A.wall = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 90, 1, true), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { t: uni.uTime }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;uniform float t;${K.NOISE}void main(){float n=vn(vec2(u.x*70.,u.y*3.-t*1.2))*vn(vec2(u.x*31.+t*.3,u.y*2.+t*.5));gl_FragColor=vec4(vec3(1.,.16,.42)*(n*1.6+.25),pow(1.-u.y,1.7)*.75);}` })); A.wall.renderOrder = 5; sc.add(A.wall);
     for (const k of msg.kits) { const p = roster.find(q => q.id === k.id) || { name: '?', color: '#ffffff' }; A.info.set(k.id, { ...p, kit: k.kit, speed: k.speed }); dress(k.id); }
     A.selfRing = flat(ringG, '#ffffff', .5); A.selfRing.scale.setScalar(44); A.selfRing.position.y = 2; A.selfRing.visible = false; sc.add(A.selfRing); A.aimer = flat(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(.5, 0, 0), '#ffffff', .13); A.aimer.scale.set(170, 1, 4); sc.add(A.aimer);
+  }
+  /* Make a round obstacle look exactly as wide as it is, so you stop where it seems you should. */
+  function fit(p, q) {
+    if (q.hx != null) return; const d = []; p.updateMatrixWorld(true); const v = new T.Vector3();
+    p.traverse(m => { if (!m.isMesh) return; const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); if (v.y > 0 && v.y < 70) d.push(Math.hypot(v.x, v.z)); } });
+    d.sort((a, b) => a - b); const k = q.r * 1.02 / (d[Math.floor(d.length * .95)] || q.r); p.scale.set(k, 1, k);
   }
   function dress(id, kit, speed) { const i = A && A.info.get(id); if (!i) return; if (kit) { i.kit = kit; i.speed = speed; } const oldM = A.krill.get(id); if (oldM) { A.sc.remove(oldM.m); oldM.m.userData.main.dispose(); } const m = K.krill(i.color, i.kit), bub = new T.Mesh(G.ball(46, 22, 16), wet(new T.MeshStandardMaterial({ color: '#ffe27a', transparent: true, opacity: .22, emissive: '#ffcf4a', emissiveIntensity: .5, depthWrite: false }), { rim: 4 })); m.scale.setScalar(1.12); bub.visible = false; A.sc.add(m, bub); if (oldM) A.sc.remove(oldM.bub); A.krill.set(id, { m, bub, aim: 0, tilt: 0 }); }
   function endArena() { if (!A) return; A.sc.traverse(o => { if (o.geometry && o.isMesh && o.geometry !== ringG && o.geometry !== discG && o.geometry !== arcG) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); A.hot.g.dispose(); A.fog.g.dispose(); if (A.sun.shadow.map) A.sun.shadow.map.dispose(); gl.renderLists.dispose(); A = null; c.clearRect(0, 0, W, H); setCrew.key = null; }
@@ -178,8 +187,19 @@
     else if (k === 'spawn') { ring(x, y, 80, '#e9fff4', .6); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU; H1.add(x + Math.cos(a) * 34, 4, y + Math.sin(a) * 34, 0, 160 + Math.random() * 60, 0, 12, .8, '#c9fbff', 1.5); } }
   }
 
+  /* Shift lock: the camera sits behind our krill, and comes closer if something is in the way. */
+  const view = { k: 0, d: 330, look: new T.Vector3(), pos: new T.Vector3(), a: new T.Vector3(), b: new T.Vector3() };
+  function chase(m, L, dt) {
+    const fx = Math.cos(L.yaw), fz = Math.sin(L.yaw), sx = m.x - fz * 34, sz = m.y + fx * 34, cp = Math.cos(L.pitch), sp = Math.sin(L.pitch), top = Y + 46; let d = 330;
+    for (let k = 40; k <= 330; k += 15) {
+      const x = sx - fx * cp * k, z = sz - fz * cp * k, h = top + sp * k, out = Math.hypot(x, z) > S.R;
+      if ((out && h < A.hgt(x, z) + 62) || A.corals.some(o => !o.gone && h < (o.hx != null ? 104 : o.r * 1.9 + 14) && Maps.gapTo(o, x, z) < 14)) { d = Math.max(60, k - 20); break; }
+    }
+    view.d += (d - view.d) * (d < view.d ? 1 - Math.exp(-22 * dt) : 1 - Math.exp(-4 * dt));
+    view.a.set(sx - fx * cp * view.d, top + sp * view.d, sz - fz * cp * view.d); view.b.set(sx + fx * 60, top + 60 * -Math.tan(L.pitch), sz + fz * 60);
+  }
   const lerpAngle = (a, b, f) => a + S.wrap(b - a) * f, P3 = new T.Vector3();
-  const toScreen = (x, h, z) => { P3.set(x, h, z).project(cam); return [(P3.x * .5 + .5) * W, (-P3.y * .5 + .5) * H]; };
+  const toScreen = (x, h, z) => { P3.set(x, h, z).project(cam); if (P3.z > 1) return [-9999, -9999]; return [(P3.x * .5 + .5) * W, (-P3.y * .5 + .5) * H]; };
   function drawArena(dt, input) {
     const now = performance.now() / 1000, n = A.snaps.length; if (!n) { gl.render(A.sc, cam); return; }
     // Draw slightly in the past so there is always a snapshot on each side to blend between.
@@ -196,7 +216,9 @@
     } else { const live = last.p.filter(p => !(p[10] & 96)).sort((p, q) => q[8] - p[8] || q[9] - p[9])[0]; if (live) focus = pos(live); }
     if (focus) { const k = 1 - Math.exp(-7 * dt), ax = calm.matches || focus !== A.me ? 0 : 1; A.cx += (focus.x + ax * Math.cos(input.aim) * 46 - A.cx) * k; A.cz += (focus.y + ax * Math.sin(input.aim) * 34 - A.cz) * k; }
     shake *= Math.exp(-9 * dt); hurtFlash *= Math.exp(-4 * dt); const sh = calm.matches ? 0 : shake * 1.3, vis = Math.min(1150, Math.max(620, H / Math.max(.42, Math.sqrt(W * H / (1120 * 680))))), D = vis / 2 / Math.tan(18 * Math.PI / 180), intro = calm.matches ? 0 : Math.max(0, last.c - 1) / 2, dd = D * (1 + intro * .55), pitch = 1 - intro * .14;
-    cam.fov = 36; cam.far = 6000; cam.position.set(A.cx + (Math.random() - .5) * sh, Math.sin(pitch) * dd + (Math.random() - .5) * sh, A.cz + Math.cos(pitch) * dd); cam.lookAt(A.cx, 0, A.cz); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); A.sun.target.position.set(A.cx, 0, A.cz); A.sun.position.set(A.cx - 420, 1050, A.cz + 260 - 420);
+    const L = input.lock, locked = L && L.on && focus && focus === A.me; view.k += ((locked ? 1 : 0) - view.k) * (calm.matches ? 1 : 1 - Math.exp(-9 * dt)); if (view.k < .002) view.k = 0; if (view.k > .998) view.k = 1; const e = view.k * view.k * (3 - 2 * view.k); if (L && A.me && view.k > 0) chase(A.me, L, dt);
+    cam.fov = 36 + 24 * e; cam.far = 6000; view.pos.set(A.cx, Math.sin(pitch) * dd, A.cz + Math.cos(pitch) * dd).lerp(view.a, e); view.look.set(A.cx, 0, A.cz).lerp(view.b, e); cam.position.set(view.pos.x + (Math.random() - .5) * sh * (1 - e * .6), view.pos.y + (Math.random() - .5) * sh * (1 - e * .6), view.pos.z); cam.lookAt(view.look); const up = H > W ? H * .17 * e : 0; if (up) cam.setViewOffset(W, H, 0, up, W, H); else cam.clearViewOffset(); // on a phone held upright, keep our krill above the buttons
+    A.sc.fog.near = 1500 - 1000 * e; A.sc.fog.far = 3100 - 1100 * e; A.behind.visible = e > .3; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); A.sun.target.position.set(A.cx, 0, A.cz); A.sun.position.set(A.cx - 420, 1050, A.cz + 260 - 420);
     const z = a.z + (b.z - a.z) * f; A.floorU.uZone.value = Math.max(0, z); A.wall.visible = z < S.R - 1 && z > 1; A.wall.scale.set(z, 120, z); A.wall.position.y = 58;
     c.clearRect(0, 0, W, H); c.textAlign = 'center'; c.lineJoin = 'round'; const seen = new Set();
     for (const q of last.p) {
@@ -210,6 +232,10 @@
       if (self) { A.selfRing.position.set(p.x, 3, p.y); A.selfRing.material.opacity = .45; A.aimer.position.set(p.x + Math.cos(p.aim) * 66, 4, p.y + Math.sin(p.aim) * 66); A.aimer.rotation.y = -p.aim; if (A.lamp) A.lamp.position.set(p.x, 130, p.y); }
     }
     A.selfRing.visible = A.aimer.visible = seen.has(me);
+    if (e > .5 && seen.has(me)) { // crosshair
+      const [x, y] = toScreen(A.me.x + Math.cos(input.aim) * 420, Y, A.me.y + Math.sin(input.aim) * 420);
+      for (const [w, col] of [[5, 'rgba(4,22,31,.7)'], [2.5, '#fff']]) { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.arc(x, y, 11, 0, TAU); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(x + i * 8, y + j * 8); c.lineTo(x + i * 17, y + j * 17); } c.stroke(); }
+    }
     const lag = Math.min(.1, now - last.at), live = new Set();
     for (const s of last.s) { live.add(s[0]); let m = A.shots.get(s[0]); if (!m) { m = (shotM[s[1]] || shotM.none)(); A.shots.set(s[0], m); A.sc.add(m); } const x = s[2] + s[4] * lag, y = s[3] + s[5] * lag; m.position.set(x, Y, y); m.rotation.y = -Math.atan2(s[5], s[4]); if (m.userData.spin) { m.userData.spin.rotation.y = t * 17; if (Math.random() < .5) A.hot.add(x, Y, y, 0, 0, 0, 18, .35, '#ffc86a'); } if (s[1] === 'torp') { A.hot.add(x - s[4] * .05, Y, y - s[5] * .05, Math.random() * 30 - 15, 25, Math.random() * 30 - 15, 15, .7, Math.random() < .5 ? '#ffc86a' : '#d5fbff', 1); } if (s[1] === 'bubble' && Math.random() < .12) A.hot.add(x, Y, y, 0, 30, 0, 9, .4, '#c9fbff', 1); }
     for (const [id, m] of A.shots) if (!live.has(id)) { A.sc.remove(m); A.shots.delete(id); }

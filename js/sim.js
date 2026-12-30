@@ -3,7 +3,7 @@
   const Gear = typeof module !== 'undefined' ? require('./gear.js') : root.KrillGear;
   const Maps = typeof module !== 'undefined' ? require('./maps.js') : root.KrillMaps;
   const { GEAR, POWER, PINCERS, soft } = Gear;
-  const R = 900, PR = 22, LIVES = 3, TAU = Math.PI * 2;
+  const R = 900, PR = 22, PAD = 7,  LIVES = 3, TAU = Math.PI * 2;
   const hyp = Math.hypot;
 
   /* Shared with the client, which uses it to predict its own movement. */
@@ -14,8 +14,11 @@
   function collide(p, corals) {
     for (const c of corals) {
       if (c.gone) continue;
-      const dx = p.x - c.x, dy = p.y - c.y, d = hyp(dx, dy) || 1, m = c.r + PR;
-      if (d < m) { p.x = c.x + dx / d * m; p.y = c.y + dy / d * m; }
+      const n = Maps.near(c, p.x, p.y), dx = p.x - n.x, dy = p.y - n.y, d = hyp(dx, dy) || 1, m = c.r + PR + PAD;
+      if (d >= m) continue;
+      p.x = n.x + dx / d * m; p.y = n.y + dy / d * m;
+      const into = (p.vx * dx + p.vy * dy) / d; // stop dead against it, but keep sliding along
+      if (into < 0) { p.vx -= dx / d * into; p.vy -= dy / d * into; }
     }
     const d = hyp(p.x, p.y);
     if (d > R - PR) { p.x *= (R - PR) / d; p.y *= (R - PR) / d; }
@@ -111,7 +114,7 @@
         for (const o of this.players) {
           if (o === p || !this.alive(o)) continue;
           const d = hyp(o.x - p.x, o.y - p.y), off = Math.abs(wrap(Math.atan2(o.y - p.y, o.x - p.x) - p.aim));
-          if (d < w.range + PR && (off < 1.05 || d < PR * 2)) {
+          if (d < w.range + PR && (off < 1.05 || d < PR * 2) && !this.blocked(p, o)) {
             this.hurt(o, dmg, p); o.vx += Math.cos(p.aim) * 330; o.vy += Math.sin(p.aim) * 330;
           }
         }
@@ -143,6 +146,12 @@
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1;
       return this.corals.some(c => {
         if (c.gone) return false;
+        if (c.hx != null) { // a wall: do the two lines cross?
+          const k = dx * c.hy - dy * c.hx, ex = c.x - a.x, ey = c.y - a.y;
+          if (!k) return false;
+          const u = (ex * c.hy - ey * c.hx) / k, v = (ex * dy - ey * dx) / k;
+          return u >= 0 && u <= 1 && Math.abs(v) <= 1;
+        }
         const u = Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / L));
         return hyp(a.x + dx * u - c.x, a.y + dy * u - c.y) < c.r;
       });
@@ -208,7 +217,7 @@
 
     /* Does this shot hit an obstacle? A powder keg goes up when it does. */
     struck(s) {
-      const c = this.corals.find(o => !o.gone && hyp(o.x - s.x, o.y - s.y) < o.r + (o.kind === 'keg' ? s.r : 0));
+      const c = this.corals.find(o => !o.gone && Maps.gapTo(o, s.x, s.y) < (o.kind === 'keg' ? s.r : 0));
       if (c && c.kind === 'keg') this.blow(c, s.own);
       return !!c;
     }
@@ -221,7 +230,7 @@
       for (const c of this.corals) {
         if (!c.gone) continue;
         c.gone -= dt; // kegs wash back in once nobody is in the way
-        if (c.gone <= 0) c.gone = this.players.some(p => hyp(p.x - c.x, p.y - c.y) < c.r + PR + 10) ? 1 : 0;
+        if (c.gone <= 0) c.gone = this.players.some(p => hyp(p.x - c.x, p.y - c.y) < c.r + PR + PAD + 6) ? 1 : 0;
       }
       for (const v of this.layout.vents || []) {
         if (Maps.ventAt(v, this.t) < 1) continue;

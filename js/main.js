@@ -1,7 +1,7 @@
 /* Screens, controls, and the link between this player and the match. */
 (function () {
   const Gear = KrillGear, Scene = KrillScene, Snd = KrillSound, { icon } = KrillArt, { TIERS, GEAR } = Gear;
-  const ui = document.getElementById('ui'), hud = document.getElementById('hud'), toastEl = document.getElementById('toast'), muteBtn = document.getElementById('mute');
+  const ui = document.getElementById('ui'), hud = document.getElementById('hud'), toastEl = document.getElementById('toast'), muteBtn = document.getElementById('mute'), keysBtn = document.getElementById('keysbtn'), Ctl = window.KrillControls;
   const PREVIEW = !!window.KRILL_PREVIEW; // a copy hosted where players can't connect to each other
   const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -15,7 +15,7 @@
     for (const k in props || {}) { const v = props[k]; if (v == null || v === false) continue; if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'css') for (const p in v) el.style.setProperty(p, v[p]); else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v); }
     el.append(...kids.flat().filter(x => x != null && x !== false)); return el;
   }
-  const show = (name, ...kids) => { screen = name; ui.className = name; ui.replaceChildren(...kids); ui.scrollTop = 0; hud.hidden = name !== 'arena'; document.body.classList.toggle('fighting', name === 'arena'); };
+  const show = (name, ...kids) => { screen = name; ui.className = name; ui.replaceChildren(...kids); ui.scrollTop = 0; hud.hidden = name !== 'arena'; if (name !== 'arena') { letGo(); document.body.classList.remove('shiftlock'); } document.body.classList.toggle('fighting', name === 'arena'); };
   let toastT; const toast = s => { toastEl.textContent = s; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 4500); };
   const who = id => roster.find(p => p.id === id) || { name: '?', color: '#fff', id };
   const pic = (id, tier) => window.KrillModels && Scene.three ? h('img.pic', { src: KrillModels.picture(id, tier), alt: '', draggable: false }) : icon(id);
@@ -29,6 +29,7 @@
     const codeI = h('input', { id: 'code', maxLength: 4, placeholder: 'Code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, oninput() { codeI.value = codeI.value.toUpperCase().replace(/[^A-Z]/g, ''); } });
     const m = /^#([A-Za-z]{4})$/.exec(location.hash); if (m) codeI.value = m[1].toUpperCase();
     const name = () => { const n = KrillHost.cleanName(nameI.value); store.set('krill-name', nameI.value.trim()); return n; };
+    lock.want = false;
     show('home', h('section.hero', null,
       h('h1', null, 'Krill or Be Krilled'),
       h('p.lead', null, 'Everyone gets the same question. The rarer your answer, the better the gear you choose from. After ten rounds, you fight a best of three with whatever you picked.'),
@@ -36,6 +37,7 @@
         h('label', { htmlFor: 'name' }, 'Name'), nameI,
         h('button.big', { type: 'button', onclick: () => openHost(name(), false) }, 'Play against bots'),
         h('button.alt', { type: 'button', onclick: () => practice(name()) }, 'Practice tank'),
+        h('button.alt', { type: 'button', onclick: openControls }, 'Controls'),
         PREVIEW ? h('p.hint', null, 'Rooms for friends only work on the game’s own website, not in this preview.') : [
           h('button.alt', { type: 'button', onclick: () => openHost(name(), true) }, 'Host a room for friends'),
           h('form.join', { onsubmit(e) { e.preventDefault(); if (codeI.value.length !== 4) return toast('Room codes are four letters.'); joinRoom(codeI.value, name()); } }, h('label.sr', { htmlFor: 'code' }, 'Room code'), codeI, h('button.alt', { type: 'submit' }, 'Join a room'))]),
@@ -91,7 +93,9 @@
   }
   const tell = m => { if (host) host.receive(me, m); else if (client) client.send(m); };
 
+  let lastLobby = null;
   function lobby(m) {
+    lastLobby = m;
     const n = roster.length + m.bots, solo = !m.code, link = m.code && location.href.split('#')[0] + '#' + m.code;
     const enough = n >= 2;
     Scene.set('descent', 0);
@@ -104,7 +108,7 @@
         h('button', { type: 'button', 'aria-label': 'More bots', disabled: n >= KrillHost.MAX, onclick: () => host.setBots(m.bots + 1) }, '+'))) : null,
       hosting ? h('button.big', { type: 'button', disabled: !enough, onclick: () => { Snd.play('go'); host.start(); } }, enough ? 'Start the descent' : 'Waiting for someone to join') : h('p.hint', null, 'Waiting for the host to start.'),
       h('button.alt', { type: 'button', onclick: () => home() }, 'Leave'),
-      h('p.hint', null, touch ? 'In the arena: left thumb swims, right thumb aims and attacks.' : 'In the arena: WASD to swim, mouse to aim and attack, Space to dash, Q and E for abilities.')));
+      h('p.hint', null, touch ? 'In the arena: left thumb swims, right thumb aims and attacks.' : `In the arena: ${['up', 'left', 'down', 'right'].map(Ctl.main).join(' ')} to swim, mouse to aim, ${Ctl.main('fire')} to attack, ${Ctl.main('dash')} to dash, ${Ctl.main('q')} and ${Ctl.main('e')} for abilities, ${Ctl.main('lock')} for shift lock.`)));
   }
 
   /* ---- the ten questions ---- */
@@ -178,19 +182,20 @@
   }
 
   /* ---- arena ---- */
-  const input = { x: 0, y: 0, aim: 0, f: false, d: false, q: false, e: false }, keys = new Set(), sticks = {};
+  const input = { x: 0, y: 0, aim: 0, f: false, d: false, q: false, e: false }, keys = new Set(), sticks = {}, lock = input.lock = { on: false, yaw: 0, pitch: .4 };
   let HUD = null, sendT = 0, count = 9, mouse = null, tank = null, wins = new Map();
   const tryKit = Gear.newKit(); Gear.equip(tryKit, { id: 'bubble', tier: 1 }); Gear.equip(tryKit, { id: 'shock', tier: 1 }); let tryTier = 1, sparring = false;
   function arena(m) {
     const kit = m.kits.find(k => k.id === me).kit; count = 9; keys.clear(); Object.assign(input, { x: 0, y: 0, f: false, d: false, q: false, e: false }); mouse = null;
-    Scene.crew(roster, me); Scene.startArena(m, roster); show('arena'); tank = null; if (!m.practice && m.fight === 1) wins = new Map();
+    Scene.crew(roster, me); Scene.startArena(m, roster); show('arena'); tank = null; lock.on = false; if (lock.want) setLock(true); if (!m.practice && m.fight === 1) wins = new Map();
     fitHud(kit, m.practice);
   }
   function fitHud(kit, practising) {
-    const slot = (key, name, ic, tier, act) => { const cool = h('i.cool'), b = h('button.slot', { type: 'button', 'aria-label': name, css: { '--c': tier >= 0 ? TIERS[tier].color : '#cfe6ea' }, onpointerdown(e) { e.preventDefault(); e.stopPropagation(); if (act) input[act] = true; } }, icon(ic), cool, touch ? null : h('kbd', null, key), h('small', null, name)); b.cool = cool; return b; };
-    const ab = kit.abilities, [dash, a0, a1] = [slot('Space', 'Dash', 'dash', -1, 'd'), ab[0] && slot('Q', GEAR[ab[0].id].name, ab[0].id, ab[0].tier, 'q'), ab[1] && slot('E', GEAR[ab[1].id].name, ab[1].id, ab[1].tier, 'e')];
-    HUD = { hp: h('i'), hpt: h('b'), dash, a0, a1, max: [2.6 * (1 - Gear.stats(kit).dash), ...[0, 1].map(i => ab[i] ? GEAR[ab[i].id].cd * (1 - Gear.stats(kit).cdr) : 1)], board: practising ? h('div') : h('ul.board'), practising, feed: h('ul.feed', { 'aria-live': 'polite' }), mid: h('div.mid'), sticks: touch ? [h('div.stick.l', null, h('i')), h('div.stick.r', null, h('i'))] : [] };
-    hud.replaceChildren(HUD.board, HUD.feed, HUD.mid, ...HUD.sticks, h('div.bar', null, h('div.hp', null, HUD.hp, HUD.hpt), h('div.slots', null, dash, a0, a1)));
+    const lk = Scene.three && slot(Ctl.main('lock'), 'Shift lock', 'lock', -1, 'lock'); if (lk) lk.classList.add('ready', 'lockslot');
+    function slot(key, name, ic, tier, act) { const cool = h('i.cool'), b = h('button.slot', { type: 'button', 'aria-label': name, css: { '--c': tier >= 0 ? TIERS[tier].color : '#cfe6ea' }, onpointerdown(e) { e.preventDefault(); e.stopPropagation(); if (act === 'lock') setLock(!lock.on); else if (act) input[act] = true; } }, icon(ic), cool, touch ? null : h('kbd', null, key), h('small', null, name)); b.cool = cool; return b; }
+    const ab = kit.abilities, [dash, a0, a1] = [slot(Ctl.main('dash'), 'Dash', 'dash', -1, 'd'), ab[0] && slot(Ctl.main('q'), GEAR[ab[0].id].name, ab[0].id, ab[0].tier, 'q'), ab[1] && slot(Ctl.main('e'), GEAR[ab[1].id].name, ab[1].id, ab[1].tier, 'e')];
+    HUD = { lk, hp: h('i'), hpt: h('b'), dash, a0, a1, max: [2.6 * (1 - Gear.stats(kit).dash), ...[0, 1].map(i => ab[i] ? GEAR[ab[i].id].cd * (1 - Gear.stats(kit).cdr) : 1)], board: practising ? h('div') : h('ul.board'), practising, feed: h('ul.feed', { 'aria-live': 'polite' }), mid: h('div.mid'), sticks: touch ? [h('div.stick.l', null, h('i')), h('div.stick.r', null, h('i'))] : [] };
+    hud.replaceChildren(HUD.board, HUD.feed, HUD.mid, ...HUD.sticks, h('div.bar', null, h('div.hp', null, HUD.hp, HUD.hpt), h('div.slots', null, dash, a0, a1, lk))); showLock();
     if (practising) { hud.classList.add('tank'); hud.append(tank || (tank = tankPanel())); } else hud.classList.remove('tank');
   }
   /* The practice tank: try any gear at any rarity. */
@@ -267,38 +272,90 @@
     else if (m.t === 'end') end(m);
   }
 
+  /* ---- shift lock: the camera goes behind the krill and the mouse turns it ---- */
+  const grab = () => { try { const p = document.getElementById('sea').requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* the mouse still turns the krill until it reaches the edge of the screen */ } };
+  const letGo = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+  function showLock() { document.body.classList.toggle('shiftlock', lock.on && screen === 'arena'); if (HUD && HUD.lk) { HUD.lk.classList.toggle('on', lock.on); HUD.lk.setAttribute('aria-pressed', String(lock.on)); } }
+  function setLock(on) {
+    if (!Scene.three) return toast('Shift lock needs the 3D view, which this browser can’t show.');
+    if (on && !lock.on) { lock.yaw = input.aim; lock.pitch = .4; } lock.on = lock.want = on; if (on && !touch) grab(); else letGo(); showLock();
+  }
+  // Escape always hands the mouse back, so treat that as turning shift lock off.
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && screen === 'arena' && lock.on && !dialog) { lock.on = lock.want = false; showLock(); } });
+
+  /* ---- the controls screen ---- */
+  let dialog = null, waiting = null;
+  function openControls() {
+    if (dialog) return; const had = lock.on; keys.clear(); input.f = false; for (const k in sticks) delete sticks[k];
+    dialog = h('dialog.controls', { 'aria-labelledby': 'ctitle', oncancel(e) { if (waiting) { e.preventDefault(); waiting = null; draw(); } }, onclose() { dialog.remove(); dialog = waiting = null; if (screen === 'arena') { if (had) grab(); if (HUD) fitHud(kits.get(me) || tryKit, HUD.practising); } else if (screen === 'lobby') lobby(lastLobby); } });
+    const note = h('p.hint', { role: 'status' });
+    const draw = focus => {
+      dialog.replaceChildren(h('div.row', null, h('h2', { id: 'ctitle' }, 'Controls'), h('button.alt', { type: 'button', onclick: () => dialog.close() }, 'Done')),
+        touch ? h('p', null, 'On a touchscreen, the left thumb swims and the right thumb aims and attacks. With shift lock on, the right thumb turns you. The keys below are for a keyboard and mouse.') : h('p', null, 'Click a key to change it, then press the new key or mouse button.'),
+        h('div.binds', null, Object.keys(Ctl.ACTIONS).map(a => h('div', { role: 'group', 'aria-label': Ctl.ACTIONS[a] }, h('span', null, Ctl.ACTIONS[a]), [0, 1].map(i => { const w = waiting && waiting.a === a && waiting.i === i, code = Ctl.binds[a][i]; return h('button', { type: 'button', id: `bind-${a}-${i}`, className: w ? 'wait' : code ? '' : 'none', onclick() { waiting = { a, i }; note.textContent = 'Escape cancels. Backspace clears the slot.'; draw(this.id); } }, w ? 'Press a key…' : code ? Ctl.label(code) : i ? 'Add a key' : 'Not set'); })))),
+        h('label.rare', null, h('span', null, 'Shift lock turning speed'), h('input', { type: 'range', min: .2, max: 3, step: .1, value: Ctl.turn, oninput(e) { Ctl.turn = +e.target.value; } })),
+        note, h('button.alt', { type: 'button', onclick() { Ctl.reset(); waiting = null; note.textContent = 'Everything is back to how it started.'; draw(); } }, 'Reset to defaults'));
+      const f = focus && document.getElementById(focus); if (f) f.focus();
+    };
+    const give = code => {
+      const { a, i } = waiting; if (code === 'Backspace') { Ctl.set(a, i, ''); note.textContent = ''; } else if (Ctl.banned(code)) { note.textContent = 'The browser needs that key. Try another.'; return; }
+      else { const from = Ctl.set(a, i, code); note.textContent = from ? `${Ctl.label(code)} was “${Ctl.ACTIONS[from]}”, so that ${Ctl.binds[from].some(Boolean) ? 'lost one of its keys' : 'now has no key'}.` : ''; }
+      waiting = null; draw(`bind-${a}-${i}`);
+    };
+    dialog.addEventListener('keydown', e => { if (!waiting || e.code === 'Escape') return; e.preventDefault(); e.stopPropagation(); give(e.code); });
+    // Taken on the way down so the click that chooses a mouse button doesn't press anything else.
+    dialog.addEventListener('mousedown', e => { if (!waiting) return; e.preventDefault(); e.stopPropagation(); const w = waiting; give('Mouse' + e.button); if (!waiting && w) { const stop = v => { v.preventDefault(); v.stopPropagation(); }; dialog.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => dialog && dialog.removeEventListener('click', stop, true), 400); } }, true);
+    dialog.addEventListener('contextmenu', e => e.preventDefault());
+    draw(); document.body.append(dialog); dialog.showModal(); letGo();
+  }
+
   /* ---- controls ---- */
   const typing = e => /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+  /* Keys and mouse buttons both end up here. */
+  function press(code) { keys.add(code); const a = Ctl.actionOf(code); if (a === 'dash') input.d = true; if (a === 'q') input.q = true; if (a === 'e') input.e = true; if (a === 'lock') setLock(!lock.on); }
   addEventListener('keydown', e => {
+    if (dialog) return;
     if (screen === 'reveal' && /^[1-5]$/.test(e.key)) { const b = document.querySelectorAll('.gear')[e.key - 1]; if (b && !b.disabled) b.click(); return; }
     if (screen !== 'arena' || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    keys.add(e.code); if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault();
-    if (e.repeat) return;
-    if (e.code === 'Space' || e.code === 'ShiftLeft') input.d = true; if (e.code === 'KeyQ') input.q = true; if (e.code === 'KeyE') input.e = true;
+    if (e.code === 'Escape') { e.preventDefault(); openControls(); return; }
+    if (Ctl.actionOf(e.code) || e.code === 'Tab') e.preventDefault();
+    if (!e.repeat) press(e.code);
   });
   addEventListener('keyup', e => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); input.f = false; });
   const inArena = e => screen === 'arena' && !(e.target.closest && e.target.closest('button, .tankbox'));
+  let byTouch = false; addEventListener('pointerdown', e => { byTouch = e.pointerType !== 'mouse'; }, true);
+  addEventListener('mousedown', e => {
+    if (byTouch || dialog || !inArena(e)) return;
+    if (!lock.on) mouse = { x: e.clientX, y: e.clientY }; else if (!document.pointerLockElement) grab();
+    if (e.button) e.preventDefault(); press('Mouse' + e.button);
+  });
+  addEventListener('mouseup', e => { keys.delete('Mouse' + e.button); if (screen === 'arena' && e.button > 2) e.preventDefault(); });
   addEventListener('pointerdown', e => {
-    if (!inArena(e)) return;
-    if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; if (e.button === 0) input.f = true; if (e.button === 2) input.d = true; return; }
+    if (dialog || !inArena(e)) return;
+    if (e.pointerType === 'mouse') return;
     const side = e.clientX < innerWidth / 2 ? 'l' : 'r'; if (!sticks[side]) sticks[side] = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
   });
   addEventListener('pointermove', e => {
-    if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; return; }
+    if (e.pointerType === 'mouse') { if (dialog) return; if (lock.on && screen === 'arena') { lock.yaw += e.movementX * .0026 * Ctl.turn; lock.pitch = Math.max(.12, Math.min(1.05, lock.pitch + e.movementY * .002 * Ctl.turn)); } else mouse = { x: e.clientX, y: e.clientY }; return; }
     for (const k of ['l', 'r']) if (sticks[k] && sticks[k].id === e.pointerId) { const s = sticks[k], dx = e.clientX - s.x0, dy = e.clientY - s.y0, d = Math.hypot(dx, dy) || 1, m = Math.min(1, d / 52); s.dx = dx / d * m; s.dy = dy / d * m; }
   });
-  const up = e => { if (e.pointerType === 'mouse') { if (e.button === 0) input.f = false; return; } for (const k of ['l', 'r']) if (sticks[k] && sticks[k].id === e.pointerId) delete sticks[k]; };
+  const up = e => { if (e.pointerType === 'mouse') return; for (const k of ['l', 'r']) if (sticks[k] && sticks[k].id === e.pointerId) delete sticks[k]; };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
   addEventListener('contextmenu', e => { if (screen === 'arena') e.preventDefault(); });
 
   function readInput(dt) {
-    const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
-    let x = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), y = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp'); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    const k = a => (Ctl.binds[a].some(x => x && keys.has(x)) ? 1 : 0);
+    let x = k('right') - k('left'), y = k('down') - k('up'); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
     if (sticks.l) { x = sticks.l.dx; y = sticks.l.dy; }
+    input.f = !!k('fire');
+    if (lock.on) { // forward is wherever we face
+      const r = sticks.r, on = r && Math.hypot(r.dx, r.dy) > .25; if (on) { lock.yaw += r.dx * 2.6 * Ctl.turn * dt; input.f = true; }
+      input.aim = lock.yaw; const f = Math.cos(lock.yaw), s = Math.sin(lock.yaw); [x, y] = [-y * f - x * s, -y * s + x * f];
+    }
     input.x = x; input.y = y;
-    if (mouse) input.aim = Scene.aimAt(mouse.x, mouse.y);
-    if (touch && !mouse) { const r = sticks.r, on = r && Math.hypot(r.dx, r.dy) > .25; if (on) input.aim = Math.atan2(r.dy, r.dx); else if (sticks.l && m === 0 && Math.hypot(x, y) > .2) input.aim = Math.atan2(y, x); input.f = !!on; }
+    if (lock.on) { /* aimed above */ } else if (mouse) input.aim = Scene.aimAt(mouse.x, mouse.y);
+    if (touch && !mouse && !lock.on) { const r = sticks.r, on = r && Math.hypot(r.dx, r.dy) > .25; if (on) input.aim = Math.atan2(r.dy, r.dx); else if (sticks.l && m === 0 && Math.hypot(x, y) > .2) input.aim = Math.atan2(y, x); input.f = input.f || !!on; }
     if (HUD) HUD.sticks.forEach((el, i) => { const s = sticks[i ? 'r' : 'l']; el.classList.toggle('on', !!s); if (s) { el.style.left = s.x0 + 'px'; el.style.top = s.y0 + 'px'; el.firstChild.style.transform = `translate(${s.dx * 40}px,${s.dy * 40}px)`; } else el.style.left = el.style.top = ''; });
     sendT -= dt;
     if (sendT <= 0 || input.d || input.q || input.e) { sendT = 1 / 30; tell({ t: 'in', x, y, a: input.aim, f: input.f, d: input.d, q: input.q, e: input.e }); input.d = input.q = input.e = false; }
@@ -314,6 +371,7 @@
     requestAnimationFrame(frame);
   }
 
+  keysBtn.append(icon('keys')); keysBtn.addEventListener('click', () => { keysBtn.blur(); openControls(); });
   const drawMute = () => { muteBtn.replaceChildren(icon(Snd.muted ? 'mute' : 'sound')); muteBtn.setAttribute('aria-label', Snd.muted ? 'Turn sound on' : 'Turn sound off'); };
   muteBtn.addEventListener('click', () => { Snd.toggle(); drawMute(); muteBtn.blur(); }); drawMute();
   addEventListener('beforeunload', () => { if (client) client.close(); if (room) room.close(); });

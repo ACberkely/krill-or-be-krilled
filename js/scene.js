@@ -159,7 +159,7 @@
     for (const q of last.f) field(q);
     for (const v of A.map.vents || []) { const h = Maps.ventAt(v, A.T); c.fillStyle = `rgba(255,${h >= 1 ? 190 : 90},40,${.15 + h * .6})`; c.beginPath(); c.arc(v.x, v.y, v.r, 0, TAU); c.fill(); }
     for (const j of A.map.jellies || []) { const p = Maps.jellyAt(j, A.T); c.fillStyle = 'rgba(255,154,213,.75)'; c.beginPath(); c.arc(p.x, p.y, j.r, 0, TAU); c.fill(); }
-    for (const o of A.corals) if (!o.gone) c.drawImage(o.art.k, o.x - o.art.P, o.y - o.art.P, o.art.P * 2, o.art.P * 2);
+    for (const o of A.corals) if (o.gone) continue; else if (o.hx != null) { c.strokeStyle = '#8d6240'; c.lineWidth = o.r * 2; c.lineCap = 'round'; c.beginPath(); c.moveTo(o.x - o.hx, o.y - o.hy); c.lineTo(o.x + o.hx, o.y + o.hy); c.stroke(); } else c.drawImage(o.art.k, o.x - o.art.P, o.y - o.art.P, o.art.P * 2, o.art.P * 2);
 
     for (const q of last.p) {
       const fl = q[10]; if (fl & 96) continue;

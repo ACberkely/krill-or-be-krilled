@@ -4,12 +4,20 @@
   const TAU = Math.PI * 2, R = 900, hyp = Math.hypot;
   const at = (a, d, r, kind) => ({ x: Math.round(Math.cos(a) * d), y: Math.round(Math.sin(a) * d), r: Math.round(r), kind });
 
+  /* The closest point of an obstacle's middle line. Most are round; walls have a half-length (hx, hy) too. */
+  function near(o, x, y) {
+    if (o.hx == null) return o;
+    const u = Math.max(-1, Math.min(1, ((x - o.x) * o.hx + (y - o.y) * o.hy) / (o.hx * o.hx + o.hy * o.hy)));
+    return { x: o.x + o.hx * u, y: o.y + o.hy * u };
+  }
+  const gapTo = (o, x, y) => { const n = near(o, x, y); return hyp(n.x - x, n.y - y) - o.r; };
+
   /* Scatter obstacles, leaving swimming room between them, the wall and anything already there. */
   function scatter(rnd, out, n, kinds, r0, r1, dMin = 150, gap = 95) {
     const want = out.length + n;
     for (let tries = 0; out.length < want && tries < 700; tries++) {
       const c = at(rnd() * TAU, dMin + rnd() * (R - 90 - dMin), r0 + rnd() * (r1 - r0), kinds[Math.floor(rnd() * kinds.length)]);
-      if (hyp(c.x, c.y) + c.r < R - 80 && out.every(o => hyp(o.x - c.x, o.y - c.y) > o.r + c.r + gap)) out.push(c);
+      if (hyp(c.x, c.y) + c.r < R - 80 && out.every(o => gapTo(o, c.x, c.y) > c.r + gap)) out.push(c);
     }
     return out;
   }
@@ -19,7 +27,10 @@
     { id: 'wreck', name: 'Sunken Galleon', note: 'Shoot the red powder kegs. They explode.', make(rnd) {
       // Two broken halves of a hull, with kegs around them.
       const turn = rnd() * TAU, out = [];
-      for (const side of [0, 1]) for (let i = 0; i < 6; i++) out.push(at(turn + side * Math.PI + .42 + i * .4, 395 + Math.sin(i / 5 * Math.PI) * 45, 34, 'hull'));
+      for (const side of [0, 1]) {
+        const p = i => at(turn + side * Math.PI + .22 + i * .4, 385 + Math.sin(i / 6 * Math.PI) * 60, 0);
+        for (let i = 0; i < 6; i++) { const a = p(i), b = p(i + 1); out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, hx: (b.x - a.x) / 2, hy: (b.y - a.y) / 2, r: 15, kind: 'hull' }); }
+      }
       out.push(at(0, 0, 58, 'mast'));
       for (let i = 0; i < 4; i++) out.push(at(turn + .08 + i * TAU / 4, 215, 25, 'keg'));
       scatter(rnd, out, 4, ['keg'], 25, 25, 500, 90); scatter(rnd, out, 5, ['rock', 'crate'], 32, 50, 520, 80);
@@ -52,7 +63,7 @@
     return [-y / d * s, x / d * s];
   }
 
-  const api = { MAPS, PRACTICE, ventAt, jellyAt, push };
+  const api = { near, gapTo, MAPS, PRACTICE, ventAt, jellyAt, push };
   root.KrillMaps = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

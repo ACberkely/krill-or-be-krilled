@@ -74,7 +74,7 @@
     if (c > z - 70) { const k = Math.min(3, 1 + (c - z + 70) / 50); mx -= p.x / (c || 1) * k; my -= p.y / (c || 1) * k; }
     for (const o of sim.corals) {
       if (o.gone) continue;
-      const dx = p.x - o.x, dy = p.y - o.y, d = h(dx, dy) || 1, gap = d - o.r - S.PR;
+      const n = Maps.near(o, p.x, p.y), dx = p.x - n.x, dy = p.y - n.y, d = h(dx, dy) || 1, gap = d - o.r - S.PR - 7;
       if (gap < 45) { const k = (45 - gap) / 45; mx += dx / d * k - dy / d * k * mem.side; my += dy / d * k + dx / d * k * mem.side; }
     }
     for (const f of sim.fields) {

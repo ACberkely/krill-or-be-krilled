@@ -18,8 +18,13 @@ This is a fan-made game with its own questions, art and code. It isn't affiliate
 |---|---|---|
 | Swim | WASD or arrow keys | Left thumb |
 | Aim and attack | Mouse, hold to attack | Right thumb |
-| Dash | Space, Shift or right-click | Dash button |
+| Dash | Space or right-click | Dash button |
 | Abilities | Q and E | Ability buttons |
+| Shift lock | Shift | Shift lock button |
+
+Shift lock puts the camera behind your krill. The mouse turns you, and forward is wherever you face. Press Shift again or Escape to get the mouse back.
+
+Every key and mouse button can be changed on the **Controls** screen, which opens from the title screen, the keyboard button at the top right, or Escape during a fight.
 
 ## Put it online
 
@@ -47,7 +52,8 @@ The host's browser also decides the results, so a determined host could cheat. P
 | `js/net.js` | Rooms |
 | `js/models.js`, `js/scene3d.js` | The 3D krill, gear, arenas and effects |
 | `js/art.js`, `js/scene.js` | Small icons, and a flat version for browsers without WebGL (add `?flat` to the address to see it) |
-| `js/main.js`, `css/style.css` | Screens and controls |
+| `js/controls.js` | Key settings |
+| `js/main.js`, `css/style.css` | Screens and input |
 
 To add a question, copy a line in `js/questions.js`. An answer that isn't listed is rejected, so include every right answer you can think of. Rarity is a judgement about how well known each answer is, not a count of what players typed.
 
