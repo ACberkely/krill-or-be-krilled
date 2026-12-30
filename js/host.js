@@ -1,4 +1,4 @@
-/* Runs one match: lobby, ten questions with gear picks, armoury, arena, results.
+/* Runs one match: lobby, questions with gear picks, armory, arena, results.
  * It is driven by tick(ms) and talks to every player through send(id, msg), including the
  * person hosting, so the browser and the tests use exactly the same rules. */
 (function (root) {
@@ -6,14 +6,14 @@
   const need = (f, g) => (node ? require(f) : root[g]);
   const Gear = need('./gear.js', 'KrillGear'), Bots = need('./bots.js', 'KrillBots');
   const A = need('./answers.js', 'KrillAnswers'), S = need('./sim.js', 'KrillSim'), Maps = need('./maps.js', 'KrillMaps'), QS = need('./bank.js', 'KRILL_QUESTIONS');
-  const ROUNDS = 10, MAX = 8, ANSWER_MS = 25000, PICK_MS = 18000, SHOW_MS = 6000, ARMORY_MS = 10000, WIN_MS = 3200, FIGHTS = 3, TO_WIN = 2;
+  const ROUNDS = 5, LENGTHS = [3, 5, 7, 10], MAX = 8, ANSWER_MS = 25000, PICK_MS = 18000, SHOW_MS = 6000, ARMORY_MS = 10000, WIN_MS = 3200, FIGHTS = 3, TO_WIN = 2;
   const COLORS = ['#ff6b4a', '#4fd1ff', '#d8ff5e', '#ff8fd0', '#a98bff', '#ffc23d', '#3fe0a0', '#f3f0e6'];
   const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14) || 'Krill';
 
   class Host {
     constructor({ send, code = null, rnd = Math.random, fast = 1 }) {
       Object.assign(this, { sendRaw: send, code, rnd, fast });
-      this.players = []; this.bots = 3; this.phase = 'lobby'; this.nextId = 1; this.used = []; this.left = 0;
+      this.players = []; this.bots = 3; this.phase = 'lobby'; this.nextId = 1; this.used = []; this.left = 0; this.rounds = ROUNDS;
     }
     send(p, m) { if (!p.bot) this.sendRaw(p.id, m); }
     all(m) { this.players.forEach(p => this.send(p, m)); }
@@ -38,14 +38,18 @@
       if (this.phase === 'lobby' || this.phase === 'end') { this.players = this.players.filter(o => o !== p); this.lobbyIfOpen(); return; }
       p.bot = true; p.name = p.name.slice(0, 8) + ' (bot)'; // a bot finishes their match
       p.botAt = this.left - 1500; this.roster();
-      if (this.phase === 'pick' && p.offer && !p.picked) this.pick(p, Bots.pick(p.kit, p.offer, this.rnd));
+      if (this.phase === 'pick' && p.offer && !p.picked) this.botPick(p);
       this.maybeAdvance();
     }
     publicPlayers() { return this.players.map(p => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })); }
     roster() { this.all({ t: 'roster', players: this.publicPlayers() }); }
     lobbyIfOpen() { if (this.phase === 'lobby') this.lobby(); else this.roster(); }
-    lobby() { this.players.forEach(p => this.send(p, { t: 'lobby', you: p.id, code: this.code, bots: this.bots, players: this.publicPlayers() })); }
+    lobby() { this.players.forEach(p => this.send(p, { t: 'lobby', you: p.id, code: this.code, bots: this.bots, rounds: this.rounds, players: this.publicPlayers() })); }
     setBots(n) { this.bots = Math.max(0, Math.min(MAX - 1, n | 0)); if (this.phase === 'lobby') this.lobby(); }
+
+    setRounds(n) { if (LENGTHS.includes(n)) this.rounds = n; if (this.phase === 'lobby') this.lobby(); }
+    /* Shorter quizzes give more pieces of gear a question, so everyone still ends up with a full kit. */
+    get picks() { return this.rounds > 5 ? 1 : this.rounds < 5 ? 3 : 2; }
 
     start() {
       if (this.phase !== 'lobby' || this.humans.length + this.bots < 2) return false;
@@ -67,7 +71,7 @@
     question() {
       this.round++;
       // No repeats until the whole bank has been used.
-      if (this.used.length > QS.length - 1) this.used = this.used.slice(-ROUNDS);
+      if (this.used.length > QS.length - 1) this.used = this.used.slice(-this.rounds);
       let pool = QS.map((_, i) => i).filter(i => !this.used.includes(i));
       const last = this.q && this.q.cat, varied = pool.filter(i => QS[i].cat !== last);
       if (varied.length) pool = varied;
@@ -75,23 +79,28 @@
       this.used.push(i); this.q = QS[i];
       this.enter('question', ANSWER_MS);
       this.players.forEach(p => {
-        p.ans = null; p.picked = false; p.offer = null;
+        p.ans = p.maybe = null; p.pass = false; p.picked = false; p.offer = null;
         if (p.bot) p.botAt = this.left * (.2 + this.rnd() * .6);
       });
-      this.all({ t: 'q', round: this.round, of: ROUNDS, prompt: this.q.prompt, cat: this.q.cat, ms: this.left });
+      this.all({ t: 'q', round: this.round, of: this.rounds, prompt: this.q.prompt, cat: this.q.cat, set: Gear.THEME[this.q.cat], ms: this.left });
     }
     answer(p, text) {
       if (this.phase !== 'question' || p.ans) return;
-      const typed = String(text == null ? '' : text).slice(0, 60), e = A.match(this.q, typed);
+      const typed = String(text == null ? '' : text).slice(0, 60), { entry: e, fixed } = A.check(this.q, typed);
+      p.maybe = null;
       if (!e) return this.send(p, { t: 'no', text: typed });
+      if (fixed) { p.maybe = e; return this.send(p, { t: 'maybe', text: typed, name: e.name }); } // ask before changing what they typed
       p.ans = { name: e.name, tier: e.tier };
       this.send(p, { t: 'yes', name: e.name, tier: e.tier });
       this.progress(); this.maybeAdvance();
     }
-    progress() { this.all({ t: 'done', ids: this.players.filter(p => (this.phase === 'question' ? p.ans : p.picked || !p.offer)).map(p => p.id) }); }
+    /* "I don't know": stop waiting for this player. */
+    skip(p) { if (this.phase === 'question' && !p.ans && !p.pass) { p.pass = true; this.progress(); this.maybeAdvance(); } }
+    progress() { this.all({ t: 'done', ids: this.players.filter(p => (this.phase === 'question' ? p.ans || p.pass : p.picked || !p.offer)).map(p => p.id) }); }
 
     reveal() {
-      this.players.forEach(p => { p.tiers.push(p.ans ? p.ans.tier : -1); p.offer = p.ans ? Gear.offer(p.kit, p.ans.tier, this.rnd) : null; });
+      this.players.forEach(p => { if (!p.ans && p.maybe) p.ans = { name: p.maybe.name, tier: p.maybe.tier }; });
+      this.players.forEach(p => { p.tiers.push(p.ans ? p.ans.tier : -1); p.offer = p.ans ? Gear.offer(p.kit, p.ans.tier, this.rnd, this.q.cat, this.picks - 1) : null; p.left = p.offer ? Math.min(this.picks, p.offer.length) : 0; });
       this.enter('pick', this.humans.some(p => p.offer) ? PICK_MS : SHOW_MS);
       const said = new Set(this.players.filter(p => p.ans).map(p => p.ans.name));
       const deep = [];
@@ -102,22 +111,32 @@
       const results = this.players.map(p => ({ id: p.id, ans: p.ans })).sort((a, b) => (b.ans ? b.ans.tier : -1) - (a.ans ? a.ans.tier : -1));
       this.players.forEach(p => {
         if (p.bot) p.botAt = this.left - (1500 + this.rnd() * 3500) / this.fast;
-        this.send(p, { t: 'reveal', round: this.round, of: ROUNDS, prompt: this.q.prompt, results, deep, offer: p.offer, kit: p.kit, ms: this.left });
+        this.send(p, { t: 'reveal', round: this.round, of: this.rounds, picks: p.left, cat: this.q.cat, set: Gear.THEME[this.q.cat], prompt: this.q.prompt, results, deep, offer: p.offer, kit: p.kit, ms: this.left });
       });
       this.shownFor = 0;
     }
     pick(p, i) {
-      if (this.phase !== 'pick' || p.picked || !p.offer || !p.offer[i]) return;
-      Gear.equip(p.kit, p.offer[i]); p.picked = true;
-      this.send(p, { t: 'picked', i, kit: p.kit });
+      if (this.phase !== 'pick' || p.picked || !p.offer || !Number.isInteger(i) || !p.offer[i]) return;
+      Gear.equip(p.kit, p.offer[i]); p.offer[i] = null; p.left--; p.picked = p.left <= 0;
+      this.send(p, { t: 'picked', i, kit: p.kit, left: p.left });
+      if (!p.picked) { if (p.bot) this.botPick(p); return; }
       this.progress(); this.maybeAdvance();
     }
+    botAnswer(p) { const a = Bots.answer(this.q, this.rnd); if (a) this.answer(p, a); if (!p.ans) this.skip(p); }
+    botPick(p) { const open = p.offer.map((o, i) => i).filter(i => p.offer[i]); this.pick(p, open[Bots.pick(p.kit, open.map(i => p.offer[i]), this.rnd)]); }
     maybeAdvance() {
-      const wait = 1200 / this.fast;
-      if (this.phase === 'question' && this.players.every(p => p.ans)) this.left = Math.min(this.left, wait);
+      const wait = 900 / this.fast;
+      // Nobody waits for a bot: once every person is done, the bots finish at once.
+      if (!this.hurry && this.humans.length) {
+        this.hurry = true;
+        if (this.phase === 'question' && this.humans.every(p => p.ans || p.pass)) this.players.forEach(p => { if (p.bot && !p.ans && !p.pass) this.botAnswer(p); });
+        if (this.phase === 'pick' && this.humans.some(p => p.offer) && this.humans.every(p => p.picked || !p.offer)) this.players.forEach(p => { if (p.bot && p.offer && !p.picked) this.botPick(p); });
+        this.hurry = false;
+      }
+      if (this.phase === 'question' && this.players.every(p => p.ans || p.pass)) this.left = Math.min(this.left, wait);
       if (this.phase === 'pick' && this.humans.some(p => p.offer) && this.players.every(p => p.picked || !p.offer)) {
         // Always leave long enough to read what everyone said.
-        this.left = Math.min(this.left, Math.max(wait, 3500 / this.fast - this.shownFor));
+        this.left = Math.min(this.left, Math.max(wait, 2500 / this.fast - this.shownFor));
       }
     }
 
@@ -127,16 +146,14 @@
       this.left -= ms; this.shownFor = (this.shownFor || 0) + ms;
       for (const p of this.players) {
         if (!p.bot || this.left > p.botAt) continue;
-        if (this.phase === 'question' && !p.ans) {
-          const a = Bots.answer(this.q, this.rnd);
-          if (a) this.answer(p, a); else p.botAt = -1;
-        } else if (this.phase === 'pick' && p.offer && !p.picked) this.pick(p, Bots.pick(p.kit, p.offer, this.rnd));
+        if (this.phase === 'question' && !p.ans && !p.pass) this.botAnswer(p);
+        else if (this.phase === 'pick' && p.offer && !p.picked) this.botPick(p);
       }
       if (this.left > 0) return;
       if (this.phase === 'question') this.reveal();
       else if (this.phase === 'pick') {
-        this.players.forEach(p => { if (p.offer && !p.picked) this.pick(p, 0); });
-        if (this.round < ROUNDS) this.question(); else this.armory();
+        this.players.forEach(p => { while (p.offer && !p.picked) this.botPick(p); });
+        if (this.round < this.rounds) this.question(); else this.armory();
       } else if (this.phase === 'armory') this.arena();
       else if (this.phase === 'won') { if (this.players.some(p => p.wins >= TO_WIN) || this.fight >= FIGHTS) this.finish(); else this.armory(); }
     }
@@ -193,6 +210,7 @@
         if (++this.snapN % 2 === 0) snap = true;
         if (this.sim.over) break;
       }
+      for (const d of this.sim.deaths.splice(0)) { const p = this.players.find(o => o.id === d.id); if (p) this.send(p, { t: 'dead', ...d }); }
       if (snap || this.sim.over) { const s = this.sim.snapshot(); s.t = 's'; this.all(s); }
       if (this.sim.over) this.roundOver();
     }
@@ -212,12 +230,13 @@
       const p = this.players.find(o => o.id === id);
       if (!p || !m || typeof m !== 'object') return;
       if (m.t === 'ans') this.answer(p, m.text);
+      else if (m.t === 'skip') this.skip(p);
       else if (m.t === 'pick') this.pick(p, m.i);
       else if (m.t === 'in') this.input(p, m);
     }
   }
 
-  const api = { Host, ROUNDS, FIGHTS, MAX, COLORS, cleanName };
+  const api = { Host, ROUNDS, LENGTHS, FIGHTS, MAX, COLORS, cleanName };
   root.KrillHost = api;
   if (node) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

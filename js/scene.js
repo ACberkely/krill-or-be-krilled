@@ -106,7 +106,7 @@
     else if (k === 'shot') snd.play(e[3] === 'torp' || e[3] === 'lance' ? 'heavy' : 'shot', near * .5);
     else if (k === 'dash') { burst(x, y, 8, '#e9fff4', 160); snd.play('dash', e[3] === me ? .8 : near * .3); }
     else if (k === 'cast') { const id = e[3]; A.rings.push({ x, y, r: id === 'shock' ? 210 : 70, life: .4, max: .4, col: { ink: '#1d1230', kelp: '#7dff9b', shock: '#8fe3ff', puff: '#ffe27a' }[id] || '#fff' }); if (id === 'ink') burst(x, y, 26, '#1d1230', 200, 12); snd.play('cast', near); }
-    else if (k === 'kill') { burst(x, y, 40, A.info.get(e[3]).color, 380, 7); shake = Math.min(14, shake + 9 * near); snd.play('kill', Math.max(.5, near)); if (root.onKrillKill) root.onKrillKill(e[3], e[4], e[5]); }
+    else if (k === 'kill') { burst(x, y, 40, A.info.get(e[3]).color, 380, 7); shake = Math.min(14, shake + 9 * near); snd.play('kill', Math.max(.5, near)); if (root.onKrillKill) root.onKrillKill(e[3], e[4], e[5], e[6]); }
     else if (k === 'spawn') A.rings.push({ x, y, r: 60, life: .5, max: .5, col: '#e9fff4' });
   }
 

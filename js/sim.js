@@ -3,7 +3,7 @@
   const Gear = typeof module !== 'undefined' ? require('./gear.js') : root.KrillGear;
   const Maps = typeof module !== 'undefined' ? require('./maps.js') : root.KrillMaps;
   const { GEAR, POWER, PINCERS, soft } = Gear;
-  const R = 900, PR = 22, PAD = 7,  LIVES = 3, TAU = Math.PI * 2;
+  const R = 900, PR = 22, PAD = 7, LIVES = 2, TAU = Math.PI * 2;
   const hyp = Math.hypot;
 
   /* Shared with the client, which uses it to predict its own movement. */
@@ -34,14 +34,14 @@
 
   class Sim {
     constructor(players, rnd = Math.random, map = Maps.MAPS[0], practice = false) {
-      this.rnd = rnd; this.practice = practice; this.layout = map.make(rnd); this.corals = this.layout.corals; this.t = 0; this.events = []; this.shots = []; this.fields = [];
+      this.rnd = rnd; this.practice = practice; this.layout = map.make(rnd); this.corals = this.layout.corals; this.t = 0; this.events = []; this.deaths = []; this.shots = []; this.fields = [];
       this.nextId = 1; this.over = false; this.outOrder = []; this.countdown = 3;
       this.players = players.map((p, i) => {
         const a = i / players.length * TAU;
         return {
           id: p.id, ...outfit(p.kit), x: Math.cos(a) * 640, y: Math.sin(a) * 640, vx: 0, vy: 0, aim: a + Math.PI,
           hp: Gear.stats(p.kit).hp, lives: LIVES, kills: 0, dealt: 0, cool: 0, dashCd: 0, dashT: 0, dx: 0, dy: 0, cds: [0, 0],
-          inv: 0, ink: 0, shield: 0, stun: 0, hits: 0, saved: false, venom: 0, venomBy: null, venomDps: 0, stung: 0, respawn: 0, out: false, lastHit: null, lastHitT: -99,
+          inv: 0, ink: 0, shield: 0, stun: 0, hits: 0, saved: false, venom: 0, venomBy: null, venomDps: 0, stung: 0, respawn: 0, out: false, lastHit: null, lastHitT: -99, log: [], ticks: {}, tickT: 0,
           input: { mx: 0, my: 0, aim: a + Math.PI, fire: false, dash: false, a0: false, a1: false },
         };
       });
@@ -73,7 +73,12 @@
       for (const k of ['cool', 'dashCd', 'dashT', 'inv', 'ink', 'shield', 'stun', 'venom', 'stung']) p[k] = Math.max(0, p[k] - dt);
       p.cds = p.cds.map(c => Math.max(0, c - dt));
       p.hp = Math.min(st.hp, p.hp + st.regen * dt);
-      if (p.venom > 0) { this.hurt(p, p.venomDps * dt, p.venomBy, false, true); if (!this.alive(p)) return; }
+      if (p.venom > 0) { this.hurt(p, p.venomDps * dt, p.venomBy, false, true, 'venom'); if (!this.alive(p)) return; }
+      if ((p.tickT -= dt) <= 0) { // steady damage is reported in lumps, so the number on screen makes sense
+        p.tickT = .4;
+        for (const k in p.ticks) { const [how, by] = k.split('|'); if (p.ticks[k] >= 1) this.ev('tick', p.x, p.y, p.ticks[k], p.id, +by, how); }
+        p.ticks = {};
+      }
       const stunned = p.stun > 0;
       let m = hyp(i.mx, i.my); const mx = m > 1 ? i.mx / m : i.mx, my = m > 1 ? i.my / m : i.my;
       if (!stunned) p.aim = i.aim;
@@ -91,7 +96,7 @@
       p.x += (p.vx + cx) * dt; p.y += (p.vy + cy) * dt;
       if (p.dashT > 0 && p.sets.tide >= 3) for (const o of this.players) {
         if (o === p || !this.alive(o) || p.rammed.has(o.id) || hyp(o.x - p.x, o.y - p.y) > PR * 2 + 16) continue;
-        p.rammed.add(o.id); this.hurt(o, 30 * p.wp, p); o.vx += p.dx * .5; o.vy += p.dy * .5; this.ev('ram', o.x, o.y);
+        p.rammed.add(o.id); this.hurt(o, 30 * p.wp, p, false, false, 'ram'); o.vx += p.dx * .5; o.vy += p.dy * .5; this.ev('ram', o.x, o.y);
       }
       collide(p, this.corals);
 
@@ -102,10 +107,11 @@
       }
       i.a0 = i.a1 = false;
 
-      if (hyp(p.x, p.y) > this.zone) this.hurt(p, (16 + this.t * .2) * dt, null, true);
+      if (hyp(p.x, p.y) > this.zone) this.hurt(p, (16 + this.t * .2) * dt, null, true, true, 'zone');
     }
 
     fire(p) {
+      p.inv = 0; // attacking ends the grace period after coming back
       const w = p.weapon, dmg = w.dmg * p.wp * (1 + p.st.dmg);
       p.cool = w.cd / (1 + p.st.rate);
       if (p.ink > 0) p.ink = Math.min(p.ink, .15); // attacking gives you away
@@ -115,7 +121,7 @@
           if (o === p || !this.alive(o)) continue;
           const d = hyp(o.x - p.x, o.y - p.y), off = Math.abs(wrap(Math.atan2(o.y - p.y, o.x - p.x) - p.aim));
           if (d < w.range + PR && (off < 1.05 || d < PR * 2) && !this.blocked(p, o)) {
-            this.hurt(o, dmg, p); o.vx += Math.cos(p.aim) * 330; o.vy += Math.sin(p.aim) * 330;
+            this.hurt(o, dmg, p, false, false, p.wid); o.vx += Math.cos(p.aim) * 330; o.vy += Math.sin(p.aim) * 330;
           }
         }
         return;
@@ -127,7 +133,7 @@
           const d = hyp(o.x - p.x, o.y - p.y), off = Math.abs(wrap(Math.atan2(o.y - p.y, o.x - p.x) - p.aim));
           if (d < w.range + PR && off < .55 && d + off * 200 < bs && !this.blocked(p, o)) { best = o; bs = d + off * 200; }
         }
-        if (best) { this.ev('zap', p.x, p.y, best.x, best.y); this.hurt(best, dmg, p); }
+        if (best) { this.ev('zap', p.x, p.y, best.x, best.y); this.hurt(best, dmg, p, false, false, p.wid); }
         else this.ev('zap', p.x, p.y, p.x + Math.cos(p.aim) * w.range * .5, p.y + Math.sin(p.aim) * w.range * .5);
         return;
       }
@@ -173,7 +179,7 @@
       if (it.id === 'shock') {
         for (const o of this.players) {
           if (o !== p && this.alive(o) && o.inv <= 0 && o.shield <= 0 && hyp(o.x - p.x, o.y - p.y) < 210) {
-            o.stun = .7 * len; this.hurt(o, 14 * pw, p);
+            o.stun = .7 * len; this.hurt(o, 14 * pw, p, false, false, 'shock');
           }
         }
       }
@@ -206,7 +212,7 @@
             if (o === s.own || !this.alive(o) || s.hit.has(o.id) || hyp(o.x - s.x, o.y - s.y) > PR + s.r) continue;
             s.hit.add(o.id);
             if (s.w.blast) { this.endShot(s); break; }
-            this.hurt(o, s.dmg, s.own);
+            this.hurt(o, s.dmg, s.own, false, false, s.kind);
             if (!s.w.pierce) { s.life = 0; break; }
           }
         }
@@ -222,7 +228,7 @@
       return !!c;
     }
     blow(c, own) {
-      c.gone = 18; this.explode(c.x, c.y, 165, 85, own);
+      c.gone = 18; this.explode(c.x, c.y, 165, 85, own, 'keg');
       for (const o of this.corals) if (o.kind === 'keg' && !o.gone && hyp(o.x - c.x, o.y - c.y) < 165) this.blow(o, own);
     }
 
@@ -236,7 +242,7 @@
         if (Maps.ventAt(v, this.t) < 1) continue;
         for (const p of this.players) {
           const dx = p.x - v.x, dy = p.y - v.y, d = hyp(dx, dy) || 1;
-          if (this.alive(p) && d < v.r + 8) { this.hurt(p, 95 * dt, null, false, true); p.vx += dx / d * 900 * dt; p.vy += dy / d * 900 * dt; }
+          if (this.alive(p) && d < v.r + 8) { this.hurt(p, 95 * dt, null, false, true, 'vent'); p.vx += dx / d * 900 * dt; p.vy += dy / d * 900 * dt; }
         }
       }
       for (const j of this.layout.jellies || []) {
@@ -244,23 +250,23 @@
         for (const p of this.players) {
           const dx = p.x - at.x, dy = p.y - at.y, d = hyp(dx, dy) || 1;
           if (!this.alive(p) || p.stung > 0 || p.inv > 0 || d > j.r + PR) continue;
-          p.stung = 1.2; p.vx += dx / d * 420; p.vy += dy / d * 420; this.ev('sting', p.x, p.y); this.hurt(p, 32, null);
+          p.stung = 1.2; p.vx += dx / d * 420; p.vy += dy / d * 420; this.ev('sting', p.x, p.y); this.hurt(p, 32, null, false, false, 'jellyfish');
         }
       }
     }
 
     endShot(s) {
       s.life = 0; s.done = true;
-      if (s.w.blast) this.explode(s.x, s.y, s.w.blast, s.dmg, s.own); else this.ev('pop', s.x, s.y);
+      if (s.w.blast) this.explode(s.x, s.y, s.w.blast, s.dmg, s.own, s.kind); else this.ev('pop', s.x, s.y);
     }
 
-    explode(x, y, r, dmg, own) {
+    explode(x, y, r, dmg, own, how) {
       this.ev('boom', x, y, r);
       for (const o of this.players) {
         if (o === own || !this.alive(o)) continue;
         const d = hyp(o.x - x, o.y - y);
         if (d < r + PR) {
-          this.hurt(o, dmg * (1 - .45 * Math.min(1, d / r)), own);
+          this.hurt(o, dmg * (1 - .45 * Math.min(1, d / r)), own, false, false, how);
           o.vx += (o.x - x) / (d || 1) * 260; o.vy += (o.y - y) / (d || 1) * 260;
         }
       }
@@ -272,17 +278,17 @@
         for (const o of this.players) {
           if (o === f.own || !this.alive(o) || f.life <= 0) continue;
           const dx = f.x - o.x, dy = f.y - o.y, d = hyp(dx, dy) || 1;
-          if (f.kind === 'mine' && f.t > .7 && d < 62) { f.life = 0; this.explode(f.x, f.y, f.r, 55 * f.pw, f.own); }
+          if (f.kind === 'mine' && f.t > .7 && d < 62) { f.life = 0; this.explode(f.x, f.y, f.r, 55 * f.pw, f.own, 'mine'); }
           if (f.kind === 'whirl' && d < f.r) {
             const pull = 150 * dt; o.x += dx / d * Math.min(d, pull); o.y += dy / d * Math.min(d, pull); collide(o, this.corals);
-            this.hurt(o, 22 * f.pw * dt, f.own, false, true);
+            this.hurt(o, 22 * f.pw * dt, f.own, false, true, 'whirl');
           }
         }
       }
       this.fields = this.fields.filter(f => f.life > 0);
     }
 
-    hurt(p, amt, src, raw, tickly) {
+    hurt(p, amt, src, raw, tickly, how) {
       if (!this.alive(p)) return;
       if (!raw) {
         if (p.inv > 0) return;
@@ -290,8 +296,9 @@
         let crit = false;
         if (src && !tickly && this.rnd() < src.st.crit) { amt *= 2; crit = true; }
         amt *= 1 - p.st.armor;
-        if (!tickly) this.ev('hit', p.x, p.y, amt, p.id, src ? src.id : 0, crit ? 1 : 0);
+        if (!tickly) this.ev('hit', p.x, p.y, amt, p.id, src ? src.id : 0, crit ? 1 : 0, how);
       }
+      this.note(p, Math.min(p.hp, amt), src, how, tickly);
       const real = Math.min(p.hp, amt);
       p.hp -= amt;
       if (src) {
@@ -307,12 +314,21 @@
       if (p.hp <= 0 && this.alive(p)) this.kill(p, src || (this.t - p.lastHitT < 5 ? p.lastHit : null));
     }
 
+    /* Remember what hurt someone, so they can be told what got them. */
+    note(p, amt, src, how, tickly) {
+      const by = src ? src.id : 0; let e = p.log.find(x => x.how === how && x.by === by);
+      if (!e) p.log.push(e = { how, by, amt: 0, t: 0 });
+      if (this.t - e.t > 8) e.amt = 0; // an old fight, not this one
+      e.amt += amt; e.t = this.t;
+      if (tickly) { const k = how + '|' + by; p.ticks[k] = (p.ticks[k] || 0) + amt; }
+    }
+
     /* The three-piece bonuses that go off when a hit lands. */
     combo(p, src, amt) {
       if (src.sets.thorn >= 3) { p.venom = 3; p.venomBy = src; p.venomDps = Math.min(30, Math.max(p.venom > 0 ? p.venomDps : 0, amt * .16)); }
       if (src.sets.storm >= 3 && ++src.hits % 5 === 0) {
         this.ev('bolt', p.x, p.y);
-        for (const o of this.players) if (o !== src && this.alive(o) && hyp(o.x - p.x, o.y - p.y) < 150) this.hurt(o, 24 * src.wp, src, false, true);
+        for (const o of this.players) if (o !== src && this.alive(o) && hyp(o.x - p.x, o.y - p.y) < 150) this.hurt(o, 24 * src.wp, src, false, true, 'bolt');
       }
     }
 
@@ -322,8 +338,11 @@
         by.kills++;
         if (by.sets.abyss >= 3 && this.alive(by)) { by.hp = Math.min(by.st.hp, by.hp + by.st.hp * .35); by.ink = Math.max(by.ink, 2); this.ev('cast', by.x, by.y, 'ink', by.id); }
       }
-      this.ev('kill', p.x, p.y, p.id, by ? by.id : 0, p.lives);
-      if (p.lives <= 0) { p.out = true; this.outOrder.push(p.id); } else p.respawn = 2.5;
+      const why = p.log.filter(e => this.t - e.t < 8).sort((a, b) => b.amt - a.amt).slice(0, 4).map(e => ({ how: e.how, by: e.by, amt: Math.max(1, Math.round(e.amt)) }));
+      const last = p.log.reduce((a, b) => (!a || b.t >= a.t ? b : a), null), how = last ? last.how : 'zone';
+      this.deaths.push({ id: p.id, by: by ? by.id : 0, how, why, lives: p.lives }); p.log = []; p.ticks = {};
+      this.ev('kill', p.x, p.y, p.id, by ? by.id : 0, p.lives, how);
+      if (p.lives <= 0) { p.out = true; this.outOrder.push(p.id); } else p.respawn = this.practice ? 1.5 : 4;
     }
 
     spawn(p) { // somewhere safe, as far from everybody as possible
@@ -334,7 +353,7 @@
         const s = Math.min(...this.players.filter(o => o !== p && this.alive(o)).map(o => hyp(o.x - c.x, o.y - c.y)), 2000);
         if (s > bs) { bs = s; best = c; }
       }
-      p.x = best.x; p.y = best.y; p.vx = p.vy = 0; p.hp = p.st.hp; p.respawn = 0; p.inv = 1.8;
+      p.x = best.x; p.y = best.y; p.vx = p.vy = 0; p.hp = p.st.hp; p.respawn = 0; p.inv = 2.5;
       p.ink = p.shield = p.stun = p.dashT = p.venom = 0; p.saved = false; p.cool = 0;
       this.ev('spawn', p.x, p.y, p.id);
     }

@@ -90,8 +90,14 @@
   }
 
   /* A rarer answer means better gear AND more of it to choose from. */
-  function offer(kit, tier, rnd) {
-    const ids = Object.keys(G), out = [];
+  // What a question is about decides which family its gear comes from.
+  const THEME = {};
+  Object.entries({
+    tide: 'Geography,Languages,Space', thorn: 'Food,Animals,Nature,Weapons', storm: 'Science,Tech,Math,Words,Games,Sport',
+    fort: 'Home,Tools,Buildings,Vehicles,Jobs,History,Human body,Health', abyss: 'Music,Movies,Books,Art,Myths,Culture,Fashion',
+  }).forEach(([set, cats]) => cats.split(',').forEach(c => { THEME[c] = set; }));
+  function offer(kit, tier, rnd, cat, more = 0) {
+    const ids = Object.keys(G), out = [], set = THEME[cat], size = TIERS[tier].picks + more;
     // Never offer a worse or equal copy of something you already hold.
     const useful = id => {
       const old = replaces(kit, { id, tier });
@@ -101,16 +107,17 @@
       pool = pool.filter(id => !out.includes(id) && useful(id));
       if (pool.length) out.push(pool[Math.floor(rnd() * pool.length)]);
     };
-    const slot = s => ids.filter(id => G[id].slot === s);
-    if (!kit.weapon) take(slot('weapon'));
+    const slot = s => ids.filter(id => G[id].slot === s), ours = l => l.filter(id => G[id].set === set);
+    if (!kit.weapon) { take(ours(slot('weapon'))); take(slot('weapon')); }
+    while (set && out.length < size && ours(out).length < Math.ceil(size * .6)) { const n = out.length; take(ours(ids)); if (out.length === n) break; }
     const order = ['weapon', 'shell', 'fins', 'ability', 'charm', 'charm', 'ability'];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    for (const s of order) { if (out.length >= TIERS[tier].picks) break; take(slot(s)); }
+    for (const s of order) { if (out.length >= size) break; take(slot(s)); }
     return out.map(id => ({ id, tier }));
   }
 
   function stats(kit) {
-    const s = { hp: 330, speed: 0, dmg: 0, rate: 0, regen: 0, steal: 0, crit: .05, armor: 0, thorns: 0, dash: 0, cdr: 0 };
+    const s = { hp: 520, speed: 0, dmg: 0, rate: 0, regen: 0, steal: 0, crit: .05, armor: 0, thorns: 0, dash: 0, cdr: 0 };
     [kit.shell, kit.fins, ...kit.charms].filter(Boolean).forEach(it => {
       const add = G[it.id].s(POWER[it.tier]);
       for (const k in add) s[k] += add[k];
@@ -125,7 +132,10 @@
     return s;
   }
 
-  const api = { TIERS, POWER, GEAR: G, PINCERS, SLOT_NAMES, newKit, describe, replaces, equip, offer, stats, soft, SETS, combos, pieces };
+  /* What to call whatever just hurt someone. */
+  const HOW = { none: 'Bare Pincers', zone: 'Red water', vent: 'Hot steam', jellyfish: 'Jellyfish sting', keg: 'Powder keg', venom: 'Venom', bolt: 'Storm lightning', ram: 'Riptide dash' };
+  const howName = how => HOW[how] || (G[how] ? G[how].name : 'The sea');
+  const api = { howName, THEME, TIERS, POWER, GEAR: G, PINCERS, SLOT_NAMES, newKit, describe, replaces, equip, offer, stats, soft, SETS, combos, pieces };
   root.KrillGear = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

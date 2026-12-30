@@ -3,13 +3,19 @@
 <head>
 <meta charset="utf-8">
 <title>Krill or Be Krilled</title>
-<meta name="description" content="A rare-answer trivia game that ends in a fight. Everyone gets the same question, rarer answers win better gear, and after ten rounds you battle it out in the trench.">
+<meta name="description" content="A rare-answer trivia game that ends in a fight. Everyone gets the same question, rarer answers win better gear, and after a few rounds you battle it out in the trench.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f6f82">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23062a36'/%3E%3Cpath d='M24 9c-9-4-18 1-17 9 1 6 8 8 13 5' fill='none' stroke='%23ff6b4a' stroke-width='6' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='9' r='2' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
+<div id="splash" role="status">
+<style>#splash{position:fixed;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;gap:22px;background:#1fa9bd;color:#fff;font:700 18px system-ui,sans-serif;text-align:center;transition:opacity .3s}#splash.gone{opacity:0}#splash svg{width:150px;animation:bob 1.2s ease-in-out infinite}#splash div{width:200px;height:16px;border:3px solid #0b2233;border-radius:99px;background:#0b2233;overflow:hidden}#splash i{display:block;height:100%;width:45%;border-radius:99px;background:#d8ff5e;animation:go 1.1s ease-in-out infinite alternate}@keyframes bob{50%{transform:translateY(-10px) rotate(-4deg)}}@keyframes go{to{transform:translateX(124%)}}</style>
+<svg viewBox="0 0 120 90" aria-hidden="true" stroke="#0b2233" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M88 24C112 8 70 2 40 14" fill="none"/><path d="M20 72 4 66l4 16 14-2" fill="#ff8f6b"/><path d="M98 38C84 14 44 14 28 36 20 48 14 62 20 74c10 2 16-8 24-14 14 4 40 4 54-22Z" fill="#ff6b4a"/><path d="M58 22c-6 12-6 24 0 38M42 28c-4 10-4 20 2 32" fill="none"/><path d="M62 62l4 14M76 58l6 13M50 62l0 13" fill="none"/><circle cx="82" cy="33" r="8" fill="#fff"/><circle cx="84" cy="34" r="2.500" fill="#0b2233"/></svg>
+<span id="splashtext">Filling the ocean…</span><div><i></i></div>
+<script>window.krillSlow = setTimeout(function () { document.getElementById('splashtext').textContent = 'Still loading. If this doesn’t finish, reload the page.'; }, 15000);</script>
+</div>
 <canvas id="sea" aria-hidden="true"></canvas>
 <main id="ui"></main>
 <div id="hud" hidden></div>
@@ -17,23 +23,23 @@
 <button id="keysbtn" type="button" aria-label="Controls"></button>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>This game needs JavaScript.</noscript>
-<script src="js/questions.js"></script>
-<script src="js/bank.js"></script>
-<script src="js/answers.js"></script>
-<script src="js/gear.js"></script>
-<script src="js/maps.js"></script>
-<script src="js/sim.js"></script>
-<script src="js/bots.js"></script>
-<script src="js/host.js"></script>
-<script src="vendor/peerjs.min.js"></script>
-<script src="js/net.js"></script>
-<script src="js/art.js"></script>
-<script src="vendor/three.min.js"></script>
-<script src="js/models.js"></script>
-<script src="js/scene3d.js"></script>
-<script src="js/scene.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/controls.js"></script>
-<script src="js/main.js"></script>
+<script src="js/questions.js?v=4"></script>
+<script src="js/bank.js?v=4"></script>
+<script src="js/answers.js?v=4"></script>
+<script src="js/gear.js?v=4"></script>
+<script src="js/maps.js?v=4"></script>
+<script src="js/sim.js?v=4"></script>
+<script src="js/bots.js?v=4"></script>
+<script src="js/host.js?v=4"></script>
+<script src="vendor/peerjs.min.js?v=4"></script>
+<script src="js/net.js?v=4"></script>
+<script src="js/art.js?v=4"></script>
+<script src="vendor/three.min.js?v=4"></script>
+<script src="js/models.js?v=4"></script>
+<script src="js/scene3d.js?v=4"></script>
+<script src="js/scene.js?v=4"></script>
+<script src="js/sound.js?v=4"></script>
+<script src="js/controls.js?v=4"></script>
+<script src="js/main.js?v=4"></script>
 </body>
 </html>

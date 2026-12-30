@@ -32,7 +32,7 @@
     lock.want = false;
     show('home', h('section.hero', null,
       h('h1', null, 'Krill or Be Krilled'),
-      h('p.lead', null, 'Everyone gets the same question. The rarer your answer, the better the gear you choose from. After ten rounds, you fight a best of three with whatever you picked.'),
+      h('p.lead', null, 'Everyone gets the same question. The rarer your answer, the better the gear you choose from. After a few questions, you fight a best of three with whatever you picked.'),
       h('div.card', null,
         h('label', { htmlFor: 'name' }, 'Name'), nameI,
         h('button.big', { type: 'button', onclick: () => openHost(name(), false) }, 'Play against bots'),
@@ -97,7 +97,7 @@
   function lobby(m) {
     lastLobby = m;
     const n = roster.length + m.bots, solo = !m.code, link = m.code && location.href.split('#')[0] + '#' + m.code;
-    const enough = n >= 2;
+    const enough = n >= 2, R = KrillHost.LENGTHS, at = R.indexOf(m.rounds);
     Scene.set('descent', 0);
     show('lobby', h('div.card', null,
       h('h2', null, solo ? 'Your match' : 'Room ' + m.code),
@@ -106,26 +106,43 @@
       hosting ? h('div.row', null, h('span', { id: 'botlabel' }, 'Bots'), h('div.stepper', { role: 'group', 'aria-labelledby': 'botlabel' },
         h('button', { type: 'button', 'aria-label': 'Fewer bots', disabled: m.bots <= (solo ? 1 : 0), onclick: () => host.setBots(m.bots - 1) }, '−'), h('b', null, String(m.bots)),
         h('button', { type: 'button', 'aria-label': 'More bots', disabled: n >= KrillHost.MAX, onclick: () => host.setBots(m.bots + 1) }, '+'))) : null,
+      h('div.row', null, h('span', { id: 'qlabel' }, 'Questions'), hosting ? h('div.stepper', { role: 'group', 'aria-labelledby': 'qlabel' },
+        h('button', { type: 'button', 'aria-label': 'Fewer questions', disabled: at <= 0, onclick: () => host.setRounds(R[at - 1]) }, '−'), h('b', null, String(m.rounds)),
+        h('button', { type: 'button', 'aria-label': 'More questions', disabled: at >= R.length - 1, onclick: () => host.setRounds(R[at + 1]) }, '+')) : h('b', null, String(m.rounds))),
       hosting ? h('button.big', { type: 'button', disabled: !enough, onclick: () => { Snd.play('go'); host.start(); } }, enough ? 'Start the descent' : 'Waiting for someone to join') : h('p.hint', null, 'Waiting for the host to start.'),
       h('button.alt', { type: 'button', onclick: () => home() }, 'Leave'),
       h('p.hint', null, touch ? 'In the arena: left thumb swims, right thumb aims and attacks.' : `In the arena: ${['up', 'left', 'down', 'right'].map(Ctl.main).join(' ')} to swim, mouse to aim, ${Ctl.main('fire')} to attack, ${Ctl.main('dash')} to dash, ${Ctl.main('q')} and ${Ctl.main('e')} for abilities, ${Ctl.main('lock')} for shift lock.`)));
   }
 
-  /* ---- the ten questions ---- */
+  /* ---- the questions ---- */
   const gauge = (round, of) => h('div.gauge', { role: 'img', 'aria-label': `Round ${round} of ${of}` }, Array.from({ length: of }, (_, i) => h('i', { className: i + 1 === round ? 'now' : '', css: { '--c': i < tiers.length ? (tiers[i] >= 0 ? TIERS[tiers[i]].color : '#51666f') : 'transparent' } })), h('b', null, `Round ${round} of ${of}`));
   const clock = ms => { deadline = performance.now() + ms; total = ms; return h('div.clock', { id: 'clock' }, h('i')); };
   const crewUp = () => Scene.crew(roster.map(p => ({ ...p, kit: kits.get(p.id) })), me);
 
+  /* The category, and the kind of gear it drops. */
+  const themeLine = m => h('p.cat', null, m.cat, m.set ? h('span.drops', { css: { '--s': Gear.SETS[m.set].color } }, `Drops ${Gear.SETS[m.set].name} gear`) : null);
+  let maybe = null;
   function question(m) {
+    maybe = null;
     if (m.round === 1) { tiers = []; kits = new Map(); crewUp(); }
     Scene.set('descent', (m.round - 1) / m.of * .92);
-    const input = h('input', { id: 'answer', maxLength: 40, placeholder: 'Type one answer', autocomplete: 'off', autocorrect: 'off', spellcheck: false, enterKeyHint: 'send' });
-    show('question', gauge(m.round, m.of), h('div.ask', null, h('p.cat', null, m.cat), h('h2', null, m.prompt), clock(m.ms),
-      h('form', { id: 'answerform', onsubmit(e) { e.preventDefault(); const v = input.value.trim(); if (v) tell({ t: 'ans', text: v }); } }, h('label.sr', { htmlFor: 'answer' }, 'Your answer'), input, h('button.big', { type: 'submit' }, 'Lock in')),
-      h('p.hint', { id: 'said', role: 'status' }, 'Rarer is better, but it has to be right. A wrong guess costs nothing but time.')),
+    const input = h('input', { id: 'answer', maxLength: 40, placeholder: 'Type one answer', oninput() { if (maybe) { maybe = null; say(HELP); } }, autocomplete: 'off', autocorrect: 'off', spellcheck: false, enterKeyHint: 'send' });
+    show('question', gauge(m.round, m.of), h('div.ask', null, themeLine(m), h('h2', null, m.prompt), clock(m.ms),
+      h('form', { id: 'answerform', onsubmit(e) { e.preventDefault(); const v = input.value.trim(); if (!v) return; if (maybe && maybe.text === v) takeIt(); else { maybe = null; tell({ t: 'ans', text: v }); } } }, h('label.sr', { htmlFor: 'answer' }, 'Your answer'), input, h('button.big', { type: 'submit' }, 'Lock in')),
+      h('div.hint', { id: 'said', role: 'status' }, HELP), h('button.link', { type: 'button', id: 'skip', onclick() { tell({ t: 'skip' }); skipped(); } }, 'I don’t know, skip')),
       h('div.done', { id: 'done' }));
     done([]); input.focus({ preventScroll: true });
   }
+  const HELP = 'Rarer is better, but it has to be right. Wrong guesses are free.';
+  const say = (...kids) => { const s = document.getElementById('said'); if (s) { s.className = 'hint'; s.replaceChildren(...kids); } };
+  /* Close, but not what they typed: show the correction and let them decide. */
+  function didYouMean(m) {
+    if (!document.getElementById('answerform')) return; maybe = m; Snd.play('tick');
+    say(h('div.maybe', null, h('span', null, 'Did you mean ', h('b', null, m.name), '?'), h('button.big', { type: 'button', onclick: takeIt }, 'Yes, lock it in'), h('button.alt', { type: 'button', onclick() { maybe = null; say(HELP); document.getElementById('answer').select(); } }, 'No')));
+  }
+  function takeIt() { const m = maybe; maybe = null; if (m) tell({ t: 'ans', text: m.name }); }
+  const others = () => roster.some(p => !p.bot && p.id !== me);
+  function skipped() { const f = document.getElementById('answerform'), k = document.getElementById('skip'); if (f) f.remove(); if (k) k.remove(); say(others() ? 'Skipped. Waiting for the others.' : 'Skipped.'); }
   function done(ids) {
     const d = document.getElementById('done'); if (!d) return;
     d.replaceChildren(...roster.map(p => h('span', { className: ids.includes(p.id) ? 'in' : '', css: { '--c': p.color }, title: p.name }, p.name)));
@@ -137,7 +154,7 @@
   function right(m) {
     const f = document.getElementById('answerform'), s = document.getElementById('said'); if (!f) return;
     f.replaceWith(h('div.locked', { css: { '--c': TIERS[m.tier].color } }, h('b', null, m.name), h('span', null, `${TIERS[m.tier].name}: ${TIERS[m.tier].note}`)));
-    s.className = 'hint'; s.textContent = 'Locked in. Waiting for the others.'; Snd.play('right');
+    s.className = 'hint'; s.textContent = others() ? 'Locked in. Waiting for the others.' : 'Locked in.'; const k = document.getElementById('skip'); if (k) k.remove(); Snd.play('right');
   }
 
   function gearCard(it, kit, i) {
@@ -156,12 +173,15 @@
     const all = Object.entries(Gear.combos(kit)).filter(([, n]) => n >= 2); if (!all.length) return null;
     return h('div.mine', null, all.map(([k, n]) => h('p', { css: { '--s': Gear.SETS[k].color } }, h('b', null, Gear.SETS[k].name), ' ' + Gear.SETS[k].two + (n >= 3 ? '. ' + Gear.SETS[k].three : '') + '.')));
   }
+  const pickText = n => n > 1 ? `Choose ${['', '', 'two', 'three'][n] || n} pieces of gear` : 'Choose one piece of gear';
+  let offer = null;
   function reveal(m) {
+    offer = m.offer;
     const mine = m.results.find(r => r.id === me); tiers.push(mine && mine.ans ? mine.ans.tier : -1); kits.set(me, m.kit); crewUp();
     const last = m.round === m.of;
     show('reveal', gauge(m.round, m.of), h('div.cols', null,
       h('section.pickside', { id: 'pickside' }, m.offer
-        ? [h('h2', null, 'Choose your gear'), clock(m.ms), h('div.offers', null, m.offer.map((it, i) => gearCard(it, m.kit, i))), h('div', { id: 'mine' }, myCombos(m.kit))]
+        ? [h('h2', null, pickText(m.picks)), themeLine(m), clock(m.ms), h('div.offers', null, m.offer.map((it, i) => gearCard(it, m.kit, i))), h('div', { id: 'mine' }, myCombos(m.kit))]
         : [h('h2', null, 'No gear this round'), h('p', null, 'You didn’t land an answer. ' + (last ? 'You’ll have to fight with what you’ve got.' : 'The next question is a fresh chance.')), clock(m.ms)]),
       h('section.answers', null, h('h3', null, m.prompt), h('ol', null, m.results.map(r => h('li', null, nameTag(who(r.id)), h('b', null, r.ans ? r.ans.name : 'Nothing'), badge(r.ans ? r.ans.tier : -1)))),
         h('p.deep', null, h('strong', null, 'Rare ones nobody said: '), m.deep.map(e => e.name).join(', ')))));
@@ -169,14 +189,22 @@
   }
   function picked(m) {
     kits.set(me, m.kit); crewUp(); Snd.play('pick');
-    document.querySelectorAll('.gear').forEach((b, i) => { b.disabled = true; b.classList.toggle('chosen', i === m.i); b.classList.toggle('faded', i !== m.i); });
-    const t = document.querySelector('#pickside h2'); if (t) t.textContent = 'Equipped';
+    document.querySelectorAll('.gear').forEach((b, i) => {
+      if (i === m.i) { b.classList.add('chosen'); b.disabled = true; } else if (!b.disabled && m.left) b.replaceWith(gearCard(offer[i], m.kit, i)); // what it replaces may have changed
+      else if (!b.classList.contains('chosen')) { b.disabled = true; b.classList.add('faded'); }
+    });
+    const t = document.querySelector('#pickside h2'); if (t) t.textContent = m.left ? `Now choose ${m.left > 1 ? 'two' : 'one'} more` : 'Equipped';
     const c = document.getElementById('mine'); if (c) c.replaceChildren(...[myCombos(m.kit)].filter(Boolean));
   }
   const kitIcons = kit => [kit.weapon, kit.shell, kit.fins, ...kit.abilities, ...kit.charms].filter(Boolean).map(it => h('span.chip', { css: { '--c': TIERS[it.tier].color }, title: `${TIERS[it.tier].name} ${GEAR[it.id].name}: ${Gear.describe(it)}` }, icon(it.id)));
+  /* The whole fight in four lines, shown once before the first one. */
+  const howTo = () => h('ul.howto', null, (touch
+    ? [['Left thumb', 'swims'], ['Right thumb', 'aims and attacks'], ['Buttons', 'dash and abilities']]
+    : [[['up', 'left', 'down', 'right'].map(Ctl.main).join(' '), 'swim'], ['Mouse', `aims, ${Ctl.main('fire')} attacks`], [Ctl.main('dash'), 'dashes out of trouble'], [`${Ctl.main('q')} ${Ctl.main('e')}`, 'use your abilities']]
+  ).concat([['Red water', 'hurts, so stay inside the ring']]).map(([a, b]) => h('li', null, h('b', null, a), ' ' + b)));
   function armory(m) {
     m.kits.forEach(k => kits.set(k.id, k.kit)); crewUp(); Scene.set('descent', 1);
-    show('armory', h('div.card.wide', null, h('p.cat', null, `Round ${m.fight} of ${m.of}`), h('h2', null, m.map.name), h('p', null, m.map.note + ' ' + (m.fight === 1 ? 'Win two rounds to take the match. Three lives a round, and the safe water shrinks.' : 'Same gear, new water.')), clock(m.ms),
+    show('armory', h('div.card.wide', null, h('p.cat', null, `Round ${m.fight} of ${m.of}`), h('h2', null, m.map.name), h('p', null, m.map.note + ' ' + (m.fight === 1 ? `Win two rounds to take the match. You get ${KrillSim.LIVES} lives a round.` : 'Same gear, new water.')), clock(m.ms), m.fight === 1 ? howTo() : null,
       h('ul.kits', null, m.kits.map(k => { const w = k.kit.weapon; return h('li', null, h('span', null, nameTag(who(k.id)), k.wins ? h('span.crowns', { 'aria-label': `${k.wins} round won` }, '♛'.repeat(k.wins)) : null), h('span.wname', null, w ? GEAR[w.id].name : 'Bare Pincers'), h('span.chips', null, kitIcons(k.kit), comboTags(k.kit))); }))));
     Snd.play('go');
   }
@@ -195,7 +223,8 @@
     function slot(key, name, ic, tier, act) { const cool = h('i.cool'), b = h('button.slot', { type: 'button', 'aria-label': name, css: { '--c': tier >= 0 ? TIERS[tier].color : '#cfe6ea' }, onpointerdown(e) { e.preventDefault(); e.stopPropagation(); if (act === 'lock') setLock(!lock.on); else if (act) input[act] = true; } }, icon(ic), cool, touch ? null : h('kbd', null, key), h('small', null, name)); b.cool = cool; return b; }
     const ab = kit.abilities, [dash, a0, a1] = [slot(Ctl.main('dash'), 'Dash', 'dash', -1, 'd'), ab[0] && slot(Ctl.main('q'), GEAR[ab[0].id].name, ab[0].id, ab[0].tier, 'q'), ab[1] && slot(Ctl.main('e'), GEAR[ab[1].id].name, ab[1].id, ab[1].tier, 'e')];
     HUD = { lk, hp: h('i'), hpt: h('b'), dash, a0, a1, max: [2.6 * (1 - Gear.stats(kit).dash), ...[0, 1].map(i => ab[i] ? GEAR[ab[i].id].cd * (1 - Gear.stats(kit).cdr) : 1)], board: practising ? h('div') : h('ul.board'), practising, feed: h('ul.feed', { 'aria-live': 'polite' }), mid: h('div.mid'), sticks: touch ? [h('div.stick.l', null, h('i')), h('div.stick.r', null, h('i'))] : [] };
-    hud.replaceChildren(HUD.board, HUD.feed, HUD.mid, ...HUD.sticks, h('div.bar', null, h('div.hp', null, HUD.hp, HUD.hpt), h('div.slots', null, dash, a0, a1, lk))); showLock();
+    HUD.recap = h('div.recap', { hidden: true }); HUD.warn = h('div.warn', { hidden: true }, 'Red water! Swim back inside the ring');
+    hud.replaceChildren(HUD.recap, HUD.warn, HUD.board, HUD.feed, HUD.mid, ...HUD.sticks, h('div.bar', null, h('div.hp', null, HUD.hp, HUD.hpt), h('div.slots', null, dash, a0, a1, lk))); showLock();
     if (practising) { hud.classList.add('tank'); hud.append(tank || (tank = tankPanel())); } else hud.classList.remove('tank');
   }
   /* The practice tank: try any gear at any rarity. */
@@ -224,11 +253,20 @@
   function won(m) {
     if (!HUD) return; wins.set(m.id, m.wins); const w = who(m.id), mine = m.id === me;
     HUD.banner = [mine ? 'You win the round' : `${w.name} wins the round`, m.last ? 'That settles it' : m.wins > 1 ? '' : 'Next water coming up'];
+    HUD.recap.hidden = HUD.warn.hidden = true;
     HUD.mid.classList.remove('small'); HUD.mid.classList.add('banner'); HUD.mid.replaceChildren(h('span', { css: { color: w.color } }, HUD.banner[0]), h('small', null, HUD.banner[1])); Snd.play(mine ? 'win' : 'reveal');
   }
-  window.onKrillKill = (id, by, lives) => {
+  /* Why you died, kept up until you're back. */
+  function dead(m) {
+    if (!HUD) return; const by = m.by && m.by !== me && who(m.by), top = m.why.reduce((a, w) => a + w.amt, 0) || 1;
+    HUD.recap.hidden = false; HUD.feed.classList.add('under'); HUD.recap.replaceChildren(h('h2', null, by ? ['Krilled by ', h('span', { css: { color: by.color } }, by.name)] : 'Lost to the sea'), h('p', null, `Finished off by ${Gear.howName(m.how)}. What hurt you:`),
+      h('ul', null, m.why.map(w => { const s = w.by && w.by !== me && who(w.by); return h('li', { css: { '--w': Math.round(w.amt / top * 100) + '%', '--c': s ? s.color : '#ff5d7a' } }, h('span', null, pic(GEAR[w.how] ? w.how : 'none', 0), Gear.howName(w.how), s ? h('small', null, ' ' + s.name) : null), h('b', null, String(w.amt))); })),
+      HUD.count = h('p.count', null, ''));
+    if (HUD.practising) setTimeout(() => { if (HUD) HUD.recap.hidden = true; }, 1500);
+  }
+  window.onKrillKill = (id, by, lives, how) => {
     if (!HUD) return; const v = who(id), k = by && who(by);
-    const li = h('li', null, k ? [h('b', { css: { color: k.color } }, k.name), ' krilled '] : null, h('b', { css: { color: v.color } }, v.name), k ? null : ' was lost to the trench', lives ? null : ', and that’s the last of them');
+    const li = h('li', null, k ? [h('b', { css: { color: k.color } }, k.name), ' krilled '] : null, h('b', { css: { color: v.color } }, v.name), k ? ` with ${Gear.howName(how)}` : `: ${Gear.howName(how).toLowerCase()}`, lives ? null : ', and that’s the last of them');
     HUD.feed.append(li); while (HUD.feed.children.length > 4) HUD.feed.firstChild.remove(); setTimeout(() => li.remove(), 6000);
   };
   function snap(m) {
@@ -236,7 +274,9 @@
     const p = m.p.find(q => q[0] === me); if (!p) return;
     HUD.hp.style.width = Math.max(0, p[6] / p[7] * 100) + '%'; HUD.hpt.textContent = `${Math.max(0, p[6])} / ${p[7]}`;
     [[HUD.dash, p[11]], [HUD.a0, p[12]], [HUD.a1, p[13]]].forEach(([b, cd], i) => { if (b) { b.cool.style.height = Math.min(100, cd / HUD.max[i] * 100) + '%'; b.classList.toggle('ready', cd <= 0); } });
-    const mid = m.c > 0 ? String(Math.ceil(m.c)) : m.T < .8 ? 'Fight!' : p[10] & 32 ? 'You’re out. Watching the rest.' : p[10] & 64 ? `Back in ${Math.ceil(p[14])}` : '';
+    const mid = m.c > 0 ? String(Math.ceil(m.c)) : m.T < .8 ? 'Fight!' : p[10] & 32 ? 'You’re out. Watching the rest.' : '';
+    if (p[10] & 64) { if (HUD.count) HUD.count.textContent = `Back in ${Math.ceil(p[14])}`; } else if (!(p[10] & 32) || m.T - (HUD.outAt = HUD.outAt || m.T) > 5) HUD.recap.hidden = true; else if (HUD.count) HUD.count.textContent = '';
+    HUD.feed.classList.toggle('under', !HUD.recap.hidden); HUD.warn.hidden = !(m.c <= 0 && !(p[10] & 96) && Math.hypot(p[1], p[2]) > m.z);
     if (!HUD.banner && HUD.mid.textContent !== mid) { HUD.mid.textContent = mid; HUD.mid.classList.toggle('small', mid.length > 8); }
     const cn = Math.ceil(m.c); if (cn !== count) { count = cn; Snd.play(cn > 0 ? 'tick' : 'go'); }
     if (HUD.practising) return;
@@ -261,6 +301,8 @@
     else if (m.t === 'q') question(m);
     else if (m.t === 'no') wrong(m.text);
     else if (m.t === 'yes') right(m);
+    else if (m.t === 'maybe') didYouMean(m);
+    else if (m.t === 'dead') dead(m);
     else if (m.t === 'done') { if (screen === 'question') done(m.ids); }
     else if (m.t === 'reveal') reveal(m);
     else if (m.t === 'picked') picked(m);
@@ -315,7 +357,7 @@
   function press(code) { keys.add(code); const a = Ctl.actionOf(code); if (a === 'dash') input.d = true; if (a === 'q') input.q = true; if (a === 'e') input.e = true; if (a === 'lock') setLock(!lock.on); }
   addEventListener('keydown', e => {
     if (dialog) return;
-    if (screen === 'reveal' && /^[1-5]$/.test(e.key)) { const b = document.querySelectorAll('.gear')[e.key - 1]; if (b && !b.disabled) b.click(); return; }
+    if (screen === 'reveal' && /^[1-7]$/.test(e.key)) { const b = document.querySelectorAll('.gear')[e.key - 1]; if (b && !b.disabled) b.click(); return; }
     if (screen !== 'arena' || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Escape') { e.preventDefault(); openControls(); return; }
     if (Ctl.actionOf(e.code) || e.code === 'Tab') e.preventDefault();
@@ -355,7 +397,7 @@
     }
     input.x = x; input.y = y;
     if (lock.on) { /* aimed above */ } else if (mouse) input.aim = Scene.aimAt(mouse.x, mouse.y);
-    if (touch && !mouse && !lock.on) { const r = sticks.r, on = r && Math.hypot(r.dx, r.dy) > .25; if (on) input.aim = Math.atan2(r.dy, r.dx); else if (sticks.l && m === 0 && Math.hypot(x, y) > .2) input.aim = Math.atan2(y, x); input.f = input.f || !!on; }
+    if (touch && !mouse && !lock.on) { const r = sticks.r, on = r && Math.hypot(r.dx, r.dy) > .25; if (on) { input.aim = Math.atan2(r.dy, r.dx); if (Scene.assist) input.aim = Scene.assist(input.aim); } else if (sticks.l && m === 0 && Math.hypot(x, y) > .2) input.aim = Math.atan2(y, x); input.f = input.f || !!on; }
     if (HUD) HUD.sticks.forEach((el, i) => { const s = sticks[i ? 'r' : 'l']; el.classList.toggle('on', !!s); if (s) { el.style.left = s.x0 + 'px'; el.style.top = s.y0 + 'px'; el.firstChild.style.transform = `translate(${s.dx * 40}px,${s.dy * 40}px)`; } else el.style.left = el.style.top = ''; });
     sendT -= dt;
     if (sendT <= 0 || input.d || input.q || input.e) { sendT = 1 / 30; tell({ t: 'in', x, y, a: input.aim, f: input.f, d: input.d, q: input.q, e: input.e }); input.d = input.q = input.e = false; }
@@ -376,5 +418,9 @@
   muteBtn.addEventListener('click', () => { Snd.toggle(); drawMute(); muteBtn.blur(); }); drawMute();
   addEventListener('beforeunload', () => { if (client) client.close(); if (room) room.close(); });
   addEventListener('hashchange', () => { if (screen === 'home') home(); });
+  /* Phones shrink the visible part of the page when the keyboard is up. Keep the question inside it. */
+  const vv = window.visualViewport, fitView = () => { const s = document.documentElement.style; s.setProperty('--vh', (vv ? vv.height : innerHeight) + 'px'); s.setProperty('--vt', (vv ? vv.offsetTop : 0) + 'px'); };
+  if (vv) { vv.addEventListener('resize', fitView); vv.addEventListener('scroll', fitView); } addEventListener('resize', fitView); fitView();
   home(); requestAnimationFrame(frame);
+  requestAnimationFrame(() => requestAnimationFrame(() => { const s = document.getElementById('splash'); if (s) { clearTimeout(window.krillSlow); s.classList.add('gone'); setTimeout(() => s.remove(), 350); } }));
 })();

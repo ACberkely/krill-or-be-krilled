@@ -2,9 +2,9 @@
 
 A trivia game that ends in a fight, inspired by [Krillion](https://krillion.io).
 
-1. Everyone gets the same question and 25 seconds to type one answer.
-2. The rarer your answer, the stronger the gear you choose from, and the more of it you see.
-3. After ten rounds, everyone fights a best of three with what they picked, in a different arena each time. Two round wins take the match. If three krill win one each, knockouts decide.
+1. Everyone gets the same question and 25 seconds to type one answer. If you make a typo, the game shows what it thinks you meant and asks before locking it in.
+2. The rarer your answer, the stronger the gear you choose from, and the more of it you see. The question's category decides which family most of the gear comes from: animals drop Venom gear, places drop Riptide gear, and so on.
+3. After five questions (the host can pick 3, 5, 7 or 10), everyone fights a best of three with what they picked, in a different arena each time. Two round wins take the match. If three krill win one each, knockouts decide. When you're knocked out, a card shows what hurt you and by how much.
 
 Each piece of gear belongs to one of five families. Two different pieces of a family give a bonus, and three give a big one. The practice tank on the title screen lets you try everything first.
 

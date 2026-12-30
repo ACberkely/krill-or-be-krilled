@@ -60,7 +60,7 @@ EXTRA = {
  'Name an alcoholic drink or cocktail': lambda: W('alcohol.n.01') + corp('foods/iba_cocktails', 'cocktails') + L(x['name'] if isinstance(x, dict) else x for x in flat(load('foods/beer_styles')) if isinstance(x, (str, dict)) and len(x) < 40),
  'Name a sport': lambda: W('sport.n.01', stop=['funambulism.n.01']) + corp('sports/sports', 'sports') + W('outdoor_game.n.01', 'athletic_game.n.01'),
  'Name a musical instrument': lambda: W('musical_instrument.n.01') + corp('music/instruments', 'instruments'),
- 'Name a colour': lambda: W('chromatic_color.n.01', 'achromatic_color.n.01') + L(x['name'] for x in load('colors/wikipedia')) + L(x['color'] for x in load('colors/xkcd')['colors']) + L(x['color'] for x in load('colors/crayola')['colors']),
+ 'Name a color': lambda: W('chromatic_color.n.01', 'achromatic_color.n.01') + L(x['name'] for x in load('colors/wikipedia')) + L(x['color'] for x in load('colors/xkcd')['colors']) + L(x['color'] for x in load('colors/crayola')['colors']),
  'Name a Greek or Roman god or goddess': lambda: W('greek_deity.n.01', 'roman_deity.n.01') + L(flat(load('mythology/greek_gods'))) + L(flat(load('mythology/roman_deities'))) + L(flat(load('mythology/greek_titans'))),
  'Name a language': lambda: W('natural_language.n.01') + W('artificial_language.n.01', stop=['programming_language.n.01']),
  'Name a mythical creature': lambda: W('mythical_being.n.01', 'imaginary_being.n.01', stop=['deity.n.01']) + corp('mythology/monsters', 'names') + L(flat(load('mythology/greek_monsters'))),
@@ -90,7 +90,7 @@ EXTRA = {
  'Name a genre of music': lambda: corp('music/genres', 'genres') + W('music_genre.n.01'),
  'Name a type of dance': lambda: W('dance.n.03', 'dancing.n.01', 'social_dancing.n.01', 'stage_dancing.n.01', 'folk_dancing.n.01'),
  'Name a classical composer': lambda: W('composer.n.01'),
- 'Name a make of car': lambda: corp('corporations/cars', 'cars'),
+ 'Name a car brand': lambda: corp('corporations/cars', 'cars'),
  'Name a famous painter': lambda: W('painter.n.01', 'old_master.n.01'),
  'Name an emotion or feeling': lambda: W('feeling.n.01') + L(flat(load('humans/moods')['moods'])),
  'Name a shape, flat or solid': lambda: W('plane_figure.n.01', 'solid.n.03', 'polyhedron.n.01'),
@@ -147,9 +147,9 @@ ALSO = {
  'Name a room in a house or building': {1: 'Restroom=Bath,TV room', 2: 'Movie theater=Movie theatre=Theater,Kids room=Childs room,Prayer room=Pooja room=Puja room,Gaming room,Bonus room,Laundry,Stairs,Front room,Principals office,Patio,Terrace,Half bath,Hot tub room,Arcade,Exam room,Music studio,Janitors closet,Teachers lounge,Elevator,Secret room,Sleeping quarters,Bathroom stall,Reading room,Shower room=Shower,Pool,Roof'},
  'Name a type of building': {1: 'Grocery store', 2: 'Empire State Building,Burj Khalifa,Eiffel Tower,White House,Walmart,Target,McDonalds,Costco,Ikea,Taj Mahal,World Trade Center=Twin Towers,Big Ben,Buckingham Palace,Sears Tower=Willis Tower,Space Needle,Leaning Tower of Pisa=Tower of Pisa,Fast food restaurant=Fast food,High school=Elementary school=Middle school,Garage,Preschool=Daycare,Laundromat,Barber shop=Hair salon,Zoo,Amusement park,Dentist=Dental office,Doctors office,Business,Complex,Tree house,Dog house=Doghouse,Lego store,Pet store,Toy store,Clothing store,Shopping center,Department store,Car dealership,Recreation center=Rec center,Homeless shelter=Shelter,Chinese restaurant,Pizzeria,Music hall,Football stadium,Arcade,Vatican,Pentagon,Capitol building,Chrysler Building,Sydney Opera House'},
  'Name a vehicle': {1: 'Tesla,Bicycle', 2: 'Honda,Ford,Toyota,BMW,Lamborghini=Lambo,Ferrari,Cybertruck,Motorbike,Rollerblades,Party bus,Tour bus,Fire engine truck,Hummer,Private jet,Battleship,Aircraft carrier,Spacecraft,UFO,Horse,Auto rickshaw=Auto,Wheelbarrow,Shopping cart,Big rig=18 wheeler=Eighteen wheeler,Tesla Model 3,Mail truck,UPS truck,Amazon van,Swat van,Golf buggy,Kia,Mercedes,Audi,Dirtbike,Surfboard,Ripstik'},
- 'Name a make of car': {1: 'Lambo', 2: 'Mercedes-AMG=AMG,Volkswagon,Chevorlet', 3: 'Mahindra,Ambassador,Waymo,Zoox,Rezvani,Slate,Scout'},
+ 'Name a car brand': {1: 'Lambo', 2: 'Mercedes-AMG=AMG,Volkswagon,Chevorlet', 3: 'Mahindra,Ambassador,Waymo,Zoox,Rezvani,Slate,Scout'},
  'Name a currency, past or present': {0: 'USD,GBP', 1: 'INR,CAD,EUR,Cent=Penny,JPY', 2: 'Ethereum,Dogecoin,Crypto=Cryptocurrency,Quarter=Dime=Nickel,Pence,CNY,AUD', 3: 'Sesterce,Denarius,Shell,Robux,V-Bucks,Doubloon,Ducat,Florin,Farthing,Groat,Franc,Paisa,Anna'},
- 'Name a football club that has played in the English Premier League': {0: 'Man U'},
+ 'Name a soccer club that has played in the English Premier League': {0: 'Man U'},
 }
 
 BAD = re.compile(r'\b(nigger|negro|faggot|dyke|spic|kike|coon|retard|whore|slut|prostitute|raper?|cunt|fuck\w*|shit\w*|squaw|darky|chink|wop|dago|gook|paki|wetback|gypsy cab)\b', re.I)
@@ -295,7 +295,23 @@ wordq('Name a word that starts with “under”', lambda w: w.startswith('under'
 wordq('Name a word that reads the same backwards', lambda w: len(w) > 2 and w == w[::-1] and w not in ('iii', 'xxx', 'ccc', 'mmm', 'xix', 'xcx', 'tit', 'boob', 'ana', 'aba', 'tat'), ['racecar', 'tacocat', 'hannah', 'rotator', 'otto', 'aibohphobia'])
 wordq('Name a word that ends in “phobia”', lambda w: w.endswith('phobia') and w != 'phobia', ['arachnophobia', 'claustrophobia', 'homophobia', 'xenophobia', 'agoraphobia', 'hydrophobia', 'coulrophobia', 'trypophobia', 'nyctophobia', 'aerophobia', 'thalassophobia', 'megalophobia', 'triskaidekaphobia', 'hippopotomonstrosesquippedaliophobia', 'nomophobia', 'ophidiophobia', 'trypanophobia', 'glossophobia', 'islamophobia', 'transphobia', 'arachibutyrophobia', 'mysophobia', 'emetophobia', 'cynophobia', 'pyrophobia', 'necrophobia', 'pteromerhanophobia', 'atychiphobia', 'entomophobia', 'autophobia'])
 
-js = '/* Generated by tools/build_bank.py. Do not edit by hand.\n * WordNet 3.0 Copyright 2006 by Princeton University. City names from GeoNames (CC BY 4.0). */\n(function (root) {\n  const B = typeof module !== \'undefined\' ? require(\'./questions.js\') : root.KRILL_QUESTIONS;\n  const more = ' + json.dumps(out, ensure_ascii=False, indent=0) + ';\n  B.forEach(q => { if (more[q.prompt]) q.extra = more[q.prompt]; });\n  const full = ' + json.dumps(full, ensure_ascii=False, indent=0) + ';\n  full.forEach(q => B.push({ ...q, built: true }));\n  if (typeof module !== \'undefined\') module.exports = B;\n})(typeof window !== \'undefined\' ? window : globalThis);\n'
+# Surface is only for the one or two answers nearly everyone thinks of first. Everything else moves up,
+# and the less common part of the next two tiers moves up with it.
+moves = {}
+def climb(q, order):
+    names = [[p.split('=')[0].strip() for p in line.split(',')] for line in q['tiers']]
+    out = []
+    for i, keep in ((0, lambda n: 2 if n > 2 else 1), (1, lambda n: -(-n * 55 // 100)), (2, lambda n: -(-n * 60 // 100))):
+        ns = sorted(names[i], key=order) if order else names[i]
+        out.append(ns[keep(len(ns)):])
+    moves[q['prompt']] = out
+alias = {}
+for q in questions:
+    alias = {p.split('=')[0].strip(): max(freq(n.strip()) for n in p.split('=')) for line in q['tiers'] for p in line.split(',')}
+    climb(q, lambda n: -alias[n])
+for q in full: climb(q, None)
+
+js = '/* Generated by tools/build_bank.py. Do not edit by hand.\n * WordNet 3.0 Copyright 2006 by Princeton University. City names from GeoNames (CC BY 4.0). */\n(function (root) {\n  const B = typeof module !== \'undefined\' ? require(\'./questions.js\') : root.KRILL_QUESTIONS;\n  const more = ' + json.dumps(out, ensure_ascii=False, indent=0) + ';\n  B.forEach(q => { if (more[q.prompt]) q.extra = more[q.prompt]; });\n  const full = ' + json.dumps(full, ensure_ascii=False, indent=0) + ';\n  full.forEach(q => B.push({ ...q, built: true }));\n  // Answers that climb a tier: from Surface, from Shallows, from Reef.\n  const climb = ' + json.dumps(moves, ensure_ascii=False, indent=0) + ';\n  const first = p => p.split(\'=\')[0].trim();\n  B.forEach(q => {\n    const t = q.tiers.map(l => l.split(\',\')), up = (climb[q.prompt] || []).map(l => new Set(l)), went = up.map((s, i) => t[i].filter(p => s.has(first(p))));\n    up.forEach((s, i) => { t[i] = t[i].filter(p => !s.has(first(p))); }); went.forEach((l, i) => { t[i + 1] = l.concat(t[i + 1]); });\n    q.tiers = t.map(l => l.join(\',\'));\n  });\n  if (typeof module !== \'undefined\') module.exports = B;\n})(typeof window !== \'undefined\' ? window : globalThis);\n'
 open(ROOT + '/js/bank.js', 'w').write(js)
 print(len(questions) + len(full), 'questions;', sum(len([x for t in v for x in t.split(',') if x]) for v in out.values()), 'extra answers;', len(js) // 1024, 'KB')
 for f in full: print(f['prompt'], [t[:60] for t in f['tiers']])

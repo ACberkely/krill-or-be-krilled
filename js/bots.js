@@ -35,16 +35,18 @@
   function think(sim, p, dt, mem) {
     const i = p.input, h = Math.hypot;
     if (!sim.alive(p)) return;
+    p.mem = mem;
     if (mem.dummy) return; // practice targets just float there
     mem.t = (mem.t || 0) - dt;
     const foes = sim.players.filter(o => o !== p && sim.alive(o) && o.ink <= 0);
     if (mem.t <= 0) { // reconsider a few times a second, not every frame
       mem.t = .25 + sim.rnd() * .3;
       mem.side = sim.rnd() < .25 ? -(mem.side || 1) : (mem.side || 1);
-      mem.err = (sim.rnd() - .5) * .3;
+      mem.err = (sim.rnd() - .5) * .42; mem.rest = sim.rnd() < .28; // they miss, and they pause for breath
+      const chased = new Set(sim.players.filter(o => o !== p && o.mem && o.mem.foe).map(o => o.mem.foe));
       let best = null, bs = 1e9;
       for (const o of foes) {
-        const s = h(o.x - p.x, o.y - p.y) + o.hp * 1.5 + (o === mem.foe ? -120 : 0) + (o.inv > 0 ? 400 : 0);
+        const s = h(o.x - p.x, o.y - p.y) + o.hp * 1.5 + (o === mem.foe ? -120 : 0) + (o.inv > 0 ? 400 : 0) + (chased.has(o) ? 260 : 0); // don't all pile on one krill
         if (s < bs) { bs = s; best = o; }
       }
       mem.foe = best;
@@ -60,7 +62,7 @@
       const strafe = mem.side * (d > want + 120 ? .25 : .7); // go straight in until close
       mx = dx / d * k - dy / d * strafe; my = dy / d * k + dx / d * strafe;
       const reach = w.range ? w.range + 15 : w.speed * w.life * (w.back ? .5 : 1) * .95;
-      i.fire = d < reach && !sim.blocked(p, foe);
+      i.fire = !mem.rest && foe.inv <= 0 && d < reach && !sim.blocked(p, foe);
       if (sim.rnd() < dt * (d > want + 100 ? 1.6 : .35)) i.dash = true;
       p.kit.abilities.forEach((a, n) => {
         if (p.cds[n] > 0 || sim.rnd() > dt * 3) return;

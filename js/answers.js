@@ -29,7 +29,7 @@
   }
 
   // "Red apple" counts as "apple" where the question asks for kinds of thing. It never scores above the plain word.
-  const KINDS = new Set(['Food', 'Animals', 'Nature', 'Things', 'Everyday']);
+  const KINDS = new Set(['Food', 'Animals', 'Nature', 'Fashion', 'Home', 'Tools', 'Weapons', 'Vehicles', 'Buildings', 'Jobs', 'Games']);
   const ODD = { mice: 'mouse', geese: 'goose', feet: 'foot', teeth: 'tooth', men: 'man', women: 'woman', people: 'person', oxen: 'ox', lice: 'louse', cacti: 'cactus', octopi: 'octopus', octopuses: 'octopus', walruses: 'walrus' };
   const cache = new WeakMap();
   function index(q) {
@@ -65,7 +65,11 @@
   // The answer without the words that only repeat the question.
   const bare = (ix, s) => { const t = fold(s).replace(ix.noise, ' ').replace(/^\s*(of|the)\b/, ' ').trim(); return t ? key(t) : ''; };
 
-  function match(q, text) {
+  /* The entry for what someone typed, or null. */
+  const match = (q, text) => check(q, text).entry;
+  /* The same, and whether it had to be corrected: a typo, or "red apple" for "apple". */
+  function check(q, text) { const out = { fixed: false }; out.entry = find(q, text, out); return out; }
+  function find(q, text, out) {
     const k = key(text), ix = index(q);
     if (!k) return null;
     if (ix.map.has(k)) return ix.map.get(k);
@@ -75,7 +79,8 @@
     for (const [re, to] of [[/ie$/, 'y'], [/e$/, ''], [/ve$/, 'f'], [/ve$/, 'fe'], [/y$/, 'ie']]) { const v = k.replace(re, to); if (v !== k && v.length > 2 && ix.map.has(v)) return ix.map.get(v); }
     if (q.exact) return null;
     const words = fold(text).split(' '), last = words[words.length - 1];
-    if (ODD[last]) return match(q, [...words.slice(0, -1), ODD[last]].join(' '));
+    if (ODD[last]) return find(q, [...words.slice(0, -1), ODD[last]].join(' '), out);
+    out.fixed = true; // from here on it's a guess at what they meant
     const max = k.length >= 9 ? 2 : k.length >= 5 ? 1 : 0;
     const part = () => { // the longest ending that is an answer
       if (!KINDS.has(q.cat)) return null;
@@ -95,7 +100,7 @@
     return bd <= max && best ? best : part();
   }
 
-  const api = { match, index, key, distance };
+  const api = { match, check, index, key, distance };
   root.KrillAnswers = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

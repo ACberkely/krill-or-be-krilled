@@ -10,7 +10,29 @@
     float fbm(vec2 p){return vn(p)*.5+vn(p*2.1+7.)*.3+vn(p*4.3+3.)*.2;}
     float caustic(vec2 uv,float t){vec2 p=mod(uv*6.2832,6.2832)-250.;vec2 i=p;float c=1.;for(int n=0;n<4;n++){float tt=t*(1.-3.5/float(n+1));i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));c+=1./length(vec2(p.x/(sin(i.x+tt)/.005),p.y/(cos(i.y+tt)/.005)));}c/=4.;c=1.17-pow(c,1.4);return clamp(pow(abs(c),8.),0.,1.);}`;
 
-  /* Adds moving light from the surface and a soft glow round the edges to any lit material. */
+  /* Cartoon shading: every surface is either lit, half lit or in shade, with nothing in between. */
+  const steps = new T.DataTexture(new Uint8Array(16), 4, 1); steps.magFilter = steps.minFilter = T.NearestFilter;
+  { const d = steps.image.data; [118, 118, 205, 255].forEach((v, i) => { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }); steps.needsUpdate = true; }
+  const toon = o => { const { roughness, metalness, flatShading, ...rest } = o; return new T.MeshToonMaterial({ gradientMap: steps, ...rest }); };
+  /* The dark line round everything: the same shape again, slightly fatter, showing only its far side. */
+  const INK = new T.MeshBasicMaterial({ color: '#0b2233', side: T.BackSide });
+  INK.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSm;').replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 sn=aSm;
+      #ifdef USE_INSTANCING
+        sn=mat3(instanceMatrix)*sn;
+      #endif
+      mvPosition.xyz+=normalize(normalMatrix*sn+vec3(0.,0.,1e-5))*clamp(-mvPosition.z*.0021,.35,3.); gl_Position=projectionMatrix*mvPosition;`);
+  };
+  /* Normals averaged over every corner that shares a point, so outlines and rocks have no cracks. */
+  function smooth(P, N) {
+    const at = new Map(), n = P.length / 3, id = new Int32Array(n), sum = [], k = v => Math.max(0, Math.min(16383, Math.round(v * 8) + 8192));
+    for (let i = 0; i < n; i++) { const key = (k(P[i * 3]) * 16384 + k(P[i * 3 + 1])) * 16384 + k(P[i * 3 + 2]); let j = at.get(key); if (j === undefined) { at.set(key, j = sum.length / 3); sum.push(0, 0, 0); } id[i] = j; for (let a = 0; a < 3; a++) sum[j * 3 + a] += N[i * 3 + a]; }
+    const out = new Float32Array(P.length); for (let i = 0; i < n; i++) { const j = id[i] * 3, L = Math.hypot(sum[j], sum[j + 1], sum[j + 2]) || 1; for (let a = 0; a < 3; a++) out[i * 3 + a] = sum[j + a] / L; } return out;
+  }
+  const outline = m => { const o = new T.Mesh(m.geometry, INK); o.userData.ink = true; m.add(o); return m; };
+
+  /* Adds moving light from the surface and a crisp bright edge to any lit material. */
   function wet(m, { sway = 0, floor = null, rim = 1 } = {}) {
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni, floor || {}); s.uniforms.uRimK = { value: rim };
@@ -29,11 +51,11 @@
           vWP=(modelMatrix*wq).xyz;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;uniform float uTime,uCaustic,uRimK,uRimPow;uniform vec3 uRim;' + NOISE + (floor ? 'uniform vec3 uA,uB,uC,uD;uniform float uZone,uR;' : ''))
         .replace('#include <color_fragment>', '#include <color_fragment>' + (floor ? `
-          { float n=fbm(vWP.xz*.006),n2=fbm(vWP.xz*.03+9.),rip=sin(vWP.x*.05+vWP.z*.09+n*16.)*.5+.5; vec3 g=mix(uA,uB,smoothstep(.25,.75,n)); g=mix(g,uC,smoothstep(.55,.8,n2)*.55); g*=.86+.16*rip+.1*vn(vWP.xz*.6); g=mix(g,uD*(.75+.5*n),smoothstep(uR*1.03,uR*1.32,length(vWP.xz))*.9); diffuseColor.rgb*=g; }` : ''))
+          { float n=fbm(vWP.xz*.006),n2=fbm(vWP.xz*.03+9.),rip=sin(vWP.x*.05+vWP.z*.09+n*16.)*.5+.5; vec3 g=mix(uA,uB,smoothstep(.5,.515,n)); g=mix(g,uC,smoothstep(.66,.675,fbm(vWP.xz*.0045+9.))*.6); g*=1.-.05*smoothstep(.8,.86,rip); g=mix(g,uD,smoothstep(uR*1.05,uR*1.06,length(vWP.xz))); diffuseColor.rgb*=g; }` : ''))
         .replace('#include <opaque_fragment>', `
           { vec3 wn=inverseTransformDirection(normal,viewMatrix); float up=clamp(wn.y*.8+.2,0.,1.);
-            outgoingLight+=diffuseColor.rgb*vec3(.75,1.,.95)*caustic(vWP.xz*.0042,uTime*.55)*uCaustic*1.7*up;
-            float f=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6); outgoingLight+=uRim*f*uRimPow*uRimK; }` + (floor ? `
+            outgoingLight+=diffuseColor.rgb*vec3(.8,1.,.95)*smoothstep(.3,.42,caustic(vWP.xz*.0032,uTime*.4))*uCaustic*.5*step(.6,up);
+            float f=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6); outgoingLight+=uRim*smoothstep(.42,.5,f)*uRimPow*uRimK*.35; }` + (floor ? `
           { float d=length(vWP.xz); if(d<uR+4.){ float o=smoothstep(uZone-2.,uZone+14.,d); float w=vn(vWP.xz*.02+uTime*.6)*.6+.5;
             outgoingLight=mix(outgoingLight,outgoingLight*vec3(.7,.12,.25)+vec3(.32,.0,.1)*w,o*.85*step(uZone,uR-1.));
             float e=exp(-abs(d-uZone)*.09)*step(uZone,uR-1.); outgoingLight+=vec3(1.,.18,.42)*e*(.9+.4*sin(atan(vWP.z,vWP.x)*60.+uTime*4.)); } }` : '') + '\n#include <opaque_fragment>');
@@ -64,11 +86,11 @@
     });
     const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3); let o = 0;
     for (const [g, c] of gs) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); for (let i = 0; i < g.attributes.position.count; i++) { C[(o + i) * 3] = c.r; C[(o + i) * 3 + 1] = c.g; C[(o + i) * 3 + 2] = c.b; } o += g.attributes.position.count; g.dispose(); }
-    const out = new T.BufferGeometry(); out.setAttribute('position', new T.BufferAttribute(P, 3)); out.setAttribute('normal', new T.BufferAttribute(N, 3)); out.setAttribute('color', new T.BufferAttribute(C, 3)); return out;
+    const out = new T.BufferGeometry(); out.setAttribute('aSm', new T.BufferAttribute(smooth(P, N), 3)); out.setAttribute('position', new T.BufferAttribute(P, 3)); out.setAttribute('normal', new T.BufferAttribute(N, 3)); out.setAttribute('color', new T.BufferAttribute(C, 3)); return out;
   }
-  const solidMat = (o = {}) => wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .42, metalness: .08, side: T.DoubleSide, ...o }));
+  const solidMat = (o = {}) => wet(toon({ vertexColors: true, roughness: .42, metalness: .08, side: T.DoubleSide, ...o }));
   const SOLID = solidMat(), MATTE = solidMat({ roughness: .85, metalness: 0 }), FLAT = solidMat({ roughness: .8, flatShading: true }), GLOW = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  const mesh = (parts, mat = SOLID, shadow = true) => { const m = new T.Mesh(merge(parts), mat); m.castShadow = shadow; m.receiveShadow = true; return m; };
+  const mesh = (parts, mat = SOLID, shadow = true) => { const m = new T.Mesh(merge(parts), mat); m.castShadow = shadow; m.receiveShadow = true; return mat === GLOW ? m : outline(m); };
   const tint = (c, f) => { const k = new T.Color(c); return '#' + (f < 0 ? k.lerp(new T.Color('#04121c'), -f) : k.lerp(new T.Color('#ffffff'), f)).getHexString(); };
   const spots = (n, r) => Array.from({ length: n }, (_, i) => { const y = 1 - (i + .5) / n * 2, a = i * 2.39996, q = Math.sqrt(1 - y * y); return [Math.cos(a) * q * r, y * r, Math.sin(a) * q * r]; });
   /* Cones standing out from a ball. */
@@ -114,15 +136,15 @@
   function item(id, tier) {
     const key = id + tier;
     if (!geoCache.has(key)) { const c = tier >= 0 ? TIERS[tier].color : '#e3cdb8', [s, g] = ITEM[id](c, tint(c, -.45)); geoCache.set(key, [merge(s), g && merge(g)]); }
-    const [s, g] = geoCache.get(key), o = new T.Group(), m = new T.Mesh(s, SOLID); m.castShadow = true; o.add(m); if (g) o.add(new T.Mesh(g, GLOW)); return o;
+    const [s, g] = geoCache.get(key), o = new T.Group(), m = outline(new T.Mesh(s, SOLID)); m.castShadow = true; o.add(m); if (g) o.add(new T.Mesh(g, GLOW)); return o;
   }
 
   /* ---- krill. Faces +x. ---- */
   function krill(color, kit) {
     const o = new T.Group(), body = new T.Group(); o.add(body);
-    const main = wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .3, metalness: .05 }), { rim: 1.5 });
+    const main = wet(toon({ vertexColors: true, roughness: .3, metalness: .05 }), { rim: 1.5 });
     const c = color, dk = tint(c, -.34), lt = tint(c, .13), belly = tint(c, .5), sh = kit && kit.shell, fn = kit && kit.fins, sc = sh ? TIERS[sh.tier].color : null, fc = fn ? TIERS[fn.tier].color : dk;
-    const add = (parts, parent = body, mat = main) => { const m = new T.Mesh(merge(parts), mat); m.castShadow = true; parent.add(m); return m; };
+    const add = (parts, parent = body, mat = main) => { const m = new T.Mesh(merge(parts), mat); m.castShadow = true; if (mat !== GLOW) outline(m); parent.add(m); return m; };
     // head, eyes with a scowl, snout and arms
     const head = new T.Group(); body.add(head);
     add([[G.ball(15.5, 24, 16), c, [14, 0, 0], [0, 0, 0], [1.3, .98, .96]], [G.ball(14.6, 20, 12), belly, [14, -3.4, 0], [0, 0, 0], [1.22, .86, .9]], [G.dome(16.6, .46, 24, 8), lt, [10, .8, 0], [0, 0, .2], [1.18, .95, .98]], [G.cone(4.2, 17, 10), c, [36, 4.5, 0], [0, 0, -Math.PI / 2 + .22]], ...[-.55, 0, .55].map(z => [G.cone(1.7, 6, 6), dk, [22 - Math.abs(z) * 3, 14.5 - Math.abs(z) * 2.4, z * 9], [z * .8, 0, .5]]),
@@ -168,7 +190,7 @@
 
   /* ---- obstacles ---- */
   function lump(r, d, amt, rnd) { // a ball knocked out of shape, without splitting its seams
-    const g = G.ico(r, d), p = g.attributes.position, a = rnd() * 9, b = rnd() * 9; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / r, y = p.getY(i) / r, z = p.getZ(i) / r, k = 1 + amt * (Math.sin(x * 3.1 + a) * Math.cos(z * 2.7 + b) + .5 * Math.sin(y * 5.3 + a * 2 + x * 4)); p.setXYZ(i, x * r * k, y * r * k, z * r * k); } g.computeVertexNormals(); return g;
+    const g = G.ico(r, Math.max(3, d)), p = g.attributes.position, a = rnd() * 9, b = rnd() * 9; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / r, y = p.getY(i) / r, z = p.getZ(i) / r, k = 1 + amt * (Math.sin(x * 3.1 + a) * Math.cos(z * 2.7 + b) + .5 * Math.sin(y * 5.3 + a * 2 + x * 4)); p.setXYZ(i, x * r * k, y * r * k, z * r * k); } g.computeVertexNormals(); g.attributes.normal.array.set(smooth(p.array, g.attributes.normal.array)); g.setAttribute('aSm', g.attributes.normal.clone()); return g;
   }
   function prop(o, rnd) {
     const r = o.r, pick = a => a[Math.floor(rnd() * a.length)], out = new T.Group();
@@ -204,15 +226,15 @@
       const h = r * (1.5 + rnd() * .5), ps = [[G.box(r * 1.9, r * .3, r * 1.9), '#b9c4b4', [0, r * .12, 0], [0, .4, 0]], [G.cyl(r * .8, r * .86, r * .22, 20), '#cfd8c6', [0, r * .38, 0]], [G.cyl(r * .6, r * .7, h, 18), '#dfe6d6', [0, r * .4 + h / 2, 0]]]; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; ps.push([G.cyl(r * .07, r * .08, h * .96, 6), '#aab8a8', [Math.cos(a) * r * .65, r * .4 + h / 2, Math.sin(a) * r * .65]]); } ps.push([lump(r * .62, 1, .2, rnd), '#cfd8c6', [0, r * .4 + h, 0], [0, 0, 0], [1, .3, 1]], [lump(r * .34, 1, .2, rnd), '#cfd8c6', [r * .8, r * .2, r * .5]], [G.ball(r * .4, 9, 7), '#3f8a6a', [-r * .5, r * .3, r * .6], [0, 0, 0], [1.2, .5, 1]]); put(ps, MATTE);
     } else if (o.kind === 'crystal') {
       const c = pick(['#54e0ff', '#b57bff', '#5affb0']), rock = [[lump(r * .85, 1, .16, rnd), '#2a3146', [0, -r * .25, 0], [0, 0, 0], [1, .6, 1]]], ps = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, d = Math.sqrt(i / 9), h = r * (1.6 - d * .9) * (.8 + rnd() * .4), w = r * (.24 - d * .06), t = [Math.sin(a) * d * .7, 0, -Math.cos(a) * d * .7], x = Math.cos(a) * d * r * .6, z = Math.sin(a) * d * r * .6; ps.push([G.cyl(w, w * .8, h, 6), tint(c, rnd() * .3 - .1), [x, h * .4, z], t], [G.cone(w, w * 1.7, 6), tint(c, .4), [x + Math.cos(a) * Math.sin(d * .7) * h * .5 , h * .4 + (h * .5 + w * .8) * Math.cos(d * .7), z + Math.sin(a) * Math.sin(d * .7) * h * .5], t]); }
-      put(rock, FLAT); put(ps, wet(new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .15, emissive: c, emissiveIntensity: .26 }), { rim: 1.2 })); const s = glow(c, r * 4.4, .22); s.position.y = r * .6; out.add(s);
+      put(rock, FLAT); put(ps, wet(toon({ vertexColors: true, flatShading: true, roughness: .15, emissive: c, emissiveIntensity: .26 }), { rim: 1.2 })); const s = glow(c, r * 4.4, .22); s.position.y = r * .6; out.add(s);
     } else if (o.kind === 'shroom') {
       const c = pick(['#4affd2', '#ff7ad9', '#8f9bff']), ps = [[lump(r * .85, 1, .16, rnd), '#2a3146', [0, -r * .3, 0], [0, 0, 0], [1, .6, 1]]], caps = [], gl = []; for (let i = 0; i < 5; i++) { const a = i * 2.4 + 1, d = i ? r * .58 : 0, h = r * (i ? .5 + rnd() * .5 : 1.15), w = r * (i ? .34 : .62), x = Math.cos(a) * d, z = Math.sin(a) * d; ps.push([G.cyl(w * .22, w * .32, h, 10), '#d8e6e6', [x, h / 2, z]]); caps.push([G.dome(w, .52, 20, 8), c, [x, h - w * .1, z], [0, 0, 0], [1, .72, 1]]); for (let k = 0; k < 5; k++) gl.push([G.ball(w * .12, 8, 6), '#ffffff', [x + Math.cos(k * 1.3) * w * .55, h + w * .46, z + Math.sin(k * 1.3) * w * .55], [0, 0, 0], [1, .4, 1]]); }
-      put(ps); put(caps, wet(new T.MeshStandardMaterial({ vertexColors: true, roughness: .35, emissive: c, emissiveIntensity: .28 }), { rim: 1.2 })); put(gl, GLOW, false); const s = glow(c, r * 4.4, .2); s.position.y = r * .6; out.add(s);
+      put(ps); put(caps, wet(toon({ vertexColors: true, roughness: .35, emissive: c, emissiveIntensity: .28 }), { rim: 1.2 })); put(gl, GLOW, false); const s = glow(c, r * 4.4, .2); s.position.y = r * .6; out.add(s);
     } else put([[lump(r * 1.02, 2, .13, rnd), pick(['#6d7f86', '#75807a', '#5f7684']), [0, r * .1, 0], [0, 0, 0], [1, .85, 1]], [lump(r * .42, 1, .16, rnd), '#5f7684', [r * .8, 0, r * .35]], [G.ball(r * .7, 14, 8), '#3f8a6a', [-r * .1, r * .55, 0], [0, 0, 0], [1.1, .45, 1]]], FLAT);
     return out;
   }
   function jelly(c = '#8fd8ff', r = 34) {
-    const o = new T.Group(), bell = new T.Mesh(G.dome(r, .58, 26, 12), wet(new T.MeshStandardMaterial({ color: c, transparent: true, opacity: .72, emissive: c, emissiveIntensity: .32, roughness: .2, side: T.DoubleSide, depthWrite: false }), { rim: 2.5 })); o.add(bell);
+    const o = new T.Group(), bell = new T.Mesh(G.dome(r, .58, 26, 12), wet(toon({ color: c, transparent: true, opacity: .72, emissive: c, emissiveIntensity: .32, roughness: .2, side: T.DoubleSide, depthWrite: false }), { rim: 2.5 })); o.add(bell);
     const arms = new T.Group(); o.add(arms); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, x = Math.cos(a), z = Math.sin(a), m = new T.Mesh(G.tube([[x * r * .7, 0, z * r * .7], [x * r * .9, -r * .7, z * r * .6], [x * r * .5, -r * 1.3, z * r * .9], [x * r * .8, -r * 2, z * r * .6]], r * .045, 16, 5), new T.MeshBasicMaterial({ color: tint(c, .3), transparent: true, opacity: .6 })); arms.add(m); }
     const core = new T.Mesh(G.ball(r * .34), new T.MeshBasicMaterial({ color: tint(c, .7) })); core.position.y = r * .35; core.scale.y = .7; o.add(core); const s = glow(c, r * 6, .28); s.position.y = r * .2; o.add(s);
     o.userData.pose = t => { const k = Math.sin(t * 2.2); bell.scale.set(1 + k * .07, 1 - k * .1, 1 + k * .07); arms.rotation.y = Math.sin(t * .6) * .4; arms.scale.y = 1 + k * .1; };
@@ -224,8 +246,8 @@
   function picture(id, tier) {
     const key = id + tier; if (pics.has(key)) return pics.get(key);
     if (!studio) {
-      const r = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(208, 208, false); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
-      const s = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, 1, 900), k = new T.DirectionalLight('#fff6e6', 2.5), b = new T.DirectionalLight('#69d8ff', 1.3); k.position.set(-1, 2.2, 1.6); b.position.set(1, .6, -2); s.add(k, b, new T.HemisphereLight('#d8f6ff', '#16384a', 1.0)); studio = { r, s, cam };
+      const r = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(208, 208, false); 
+      const s = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, 1, 900), k = new T.DirectionalLight('#fff6e6', 2.5), b = new T.DirectionalLight('#69d8ff', .5); k.position.set(-1, 2.2, 1.6); b.position.set(1, .6, -2); s.add(k, b, new T.HemisphereLight('#ffffff', '#8fb6c8', 1.3)); studio = { r, s, cam };
     }
     const m = item(id, tier), { r, s, cam } = studio, weaponish = root.KrillGear.GEAR[id] && root.KrillGear.GEAR[id].slot === 'weapon' || id === 'barn' || id === 'tooth' || id === 'kelpw' || id === 'fly';
     m.rotation.set(weaponish ? .25 : 0, weaponish ? (id === 'tooth' || id === 'barn' || id === 'kelpw' ? 0 : .5) : -.75, 0); s.add(m);
@@ -234,5 +256,5 @@
     const url = r.domElement.toDataURL(); pics.set(key, url); return url;
   }
 
-  root.KrillModels = { uni, NOISE, wet, G, V, merge, mesh, tint, item, krill, glow, dot, prop, jelly, lump, picture, SOLID, MATTE, FLAT, GLOW, spots };
+  root.KrillModels = { toon, INK, outline, uni, NOISE, wet, G, V, merge, mesh, tint, item, krill, glow, dot, prop, jelly, lump, picture, SOLID, MATTE, FLAT, GLOW, spots };
 })(window);

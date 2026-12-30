@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert');
 const QS = require('../js/bank.js'), A = require('../js/answers.js'), Gear = require('../js/gear.js');
-const { Host } = require('../js/host.js'), { Sim, zoneAt } = require('../js/sim.js');
+const { Host } = require('../js/host.js'), { Sim, zoneAt, LIVES } = require('../js/sim.js');
 const Maps = require('../js/maps.js'), { MAPS } = Maps;
 const seeded = s => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
 const find = p => QS.find(q => q.prompt === p);
@@ -55,11 +55,11 @@ function play(seed, bots, hooks = {}) {
   return { h, me, log: log.get(me.id) };
 }
 
-test('a match is ten different questions, then the arena, then a full ranking', () => {
+test('a match is five different questions, then the arena, then a full ranking', () => {
   for (let s = 1; s <= 12; s++) {
     const { h, log } = play(s, 5);
     assert.equal(h.phase, 'end', 'seed ' + s);
-    const qs = log.filter(m => m.t === 'q'); assert.equal(qs.length, 10); assert.equal(new Set(qs.map(q => q.prompt)).size, 10);
+    const qs = log.filter(m => m.t === 'q'); assert.equal(qs.length, 5); assert.equal(new Set(qs.map(q => q.prompt)).size, 5);
     const fights = log.filter(m => m.t === 'arena'); assert.ok(fights.length === 2 || fights.length === 3); assert.equal(new Set(fights.map(f => f.map)).size, fights.length);
     const wins = log.filter(m => m.t === 'won'); assert.equal(wins.length, fights.length);
     const rank = log.find(m => m.t === 'end').ranking; assert.equal(new Set(rank.map(r => r.id)).size, 6);
@@ -73,10 +73,10 @@ test('everyone gets the same question, and answering lets you pick gear', () => 
   const { me } = play(3, 2, { second: true, on(h, id, m) {
     if (m.t === 'q') { asked.set(id, [...(asked.get(id) || []), m.prompt]); h.receive(id, { t: 'ans', text: 'zzzzzz' }); }
     if (m.t === 'no') h.receive(id, { t: 'ans', text: A.index(h.q).byTier[5][0].name });
-    if (m.t === 'reveal') { assert.equal(m.offer.length, 5); h.receive(id, { t: 'pick', i: 0 }); }
+    if (m.t === 'reveal') { assert.equal(m.offer.length, 6); assert.equal(m.picks, 2); h.receive(id, { t: 'pick', i: 0 }); h.receive(id, { t: 'pick', i: 0 }); h.receive(id, { t: 'pick', i: 'constructor' }); h.receive(id, { t: 'pick', i: 1 }); }
   } });
   const [a, b] = [...asked.values()]; assert.deepEqual(a, b);
-  assert.ok(me.kit.weapon); assert.equal(me.tiers.join(''), '5555555555');
+  assert.ok(me.kit.weapon); assert.equal(me.tiers.join(''), '55555');
 });
 
 test('a player who leaves mid-match is finished by a bot', () => {
@@ -130,7 +130,7 @@ test('the practice tank never ends and lets you change gear', () => {
   const got = [], h = new Host({ send: (id, m) => got.push(m), rnd: seeded(3) }); const p = h.join('Me'); h.practice(); h.spar(true);
   const kit = Gear.newKit(); Gear.equip(kit, { id: 'lance', tier: 5 }); h.wear(kit);
   for (let i = 0; i < 60 * 200; i++) { h.receive(p.id, { t: 'in', x: 0, y: 0, a: i / 50, f: true }); h.tick(1000 / 60); }
-  assert.equal(h.phase, 'arena'); assert.equal(h.sim.players[0].wid, 'lance'); assert.equal(h.sim.players[0].lives, 3); assert.ok(got.some(m => m.t === 'kit'));
+  assert.equal(h.phase, 'arena'); assert.equal(h.sim.players[0].wid, 'lance'); assert.equal(h.sim.players[0].lives, LIVES); assert.ok(got.some(m => m.t === 'kit'));
 });
 
 test('nothing gets through a barrier: not a dash, a shot or a claw', () => {
@@ -161,4 +161,33 @@ test('controls: a key does one job, and damaged settings are ignored', () => {
   C.load('{"binds":{"up":["KeyI",""],"fire":[1,2],"dash":["Escape",""]},"turn":99}');
   assert.deepEqual(C.binds.up, ['KeyI', '']); assert.deepEqual(C.binds.fire, C.DEFAULTS.fire); assert.deepEqual(C.binds.dash, C.DEFAULTS.dash); assert.equal(C.turn, 1);
   C.load('not json'); assert.deepEqual(C.binds, C.DEFAULTS); assert.equal(C.label('ShiftLeft'), 'Shift');
+});
+
+test('nobody waits for bots once every person has answered or skipped', () => {
+  for (const how of ['ans', 'skip']) {
+    const h = new Host({ rnd: seeded(8), send() {} }), p = h.join('Me'); h.setBots(5); h.start(); h.tick(100);
+    h.receive(p.id, how === 'ans' ? { t: 'ans', text: A.index(h.q).byTier[2][0].name } : { t: 'skip' });
+    let ms = 0; while (h.phase === 'question') { h.tick(50); ms += 50; } assert.ok(ms <= 1000, how + ' waited ' + ms);
+    if (how === 'ans') { h.receive(p.id, { t: 'pick', i: 0 }); h.receive(p.id, { t: 'pick', i: 1 }); ms = 0; while (h.phase === 'pick') { h.tick(50); ms += 50; } assert.ok(ms <= 2600, 'picking waited ' + ms); }
+  }
+});
+
+test('a typo is shown to the player before it counts', () => {
+  const got = [], h = new Host({ rnd: seeded(8), send: (id, m) => got.push(m) }), p = h.join('Me'); h.setBots(1); h.start(); h.q = find('Name a country in Africa');
+  h.receive(p.id, { t: 'ans', text: 'Madagasgar' }); assert.equal(p.ans, null); assert.deepEqual(got.at(-1), { t: 'maybe', text: 'Madagasgar', name: 'Madagascar' });
+  h.receive(p.id, { t: 'ans', text: 'Madagascar' }); assert.equal(p.ans.name, 'Madagascar');
+  assert.equal(A.check(h.q, 'the gambia').fixed, false); assert.equal(A.check(find('Name a fruit'), 'cherries').fixed, false);
+});
+
+test('Surface holds only the most obvious answers, and gear matches the category', () => {
+  for (const q of QS) { assert.ok(A.index(q).byTier[0].length <= 2, q.prompt); assert.ok(Gear.THEME[q.cat], q.cat); }
+  const rnd = seeded(2); for (let i = 0; i < 40; i++) { const o = Gear.offer(Gear.newKit(), 3, rnd, 'Geography', 1); assert.equal(o.length, 5); assert.ok(o.filter(x => Gear.GEAR[x.id].set === 'tide').length >= 3); }
+});
+
+test('dying tells you what did it', () => {
+  const kit = Gear.newKit(); Gear.equip(kit, { id: 'claw', tier: 5 }); const got = [];
+  const h = new Host({ rnd: seeded(4), send: (id, m) => got.push(m) }), me = h.join('Me'); h.practice(); const [a, b] = h.sim.players;
+  h.sim.dress(b, kit); b.input.aim = Math.PI; b.input.fire = true;
+  for (let i = 0; i < 400 && !got.some(m => m.t === 'dead'); i++) { a.x = b.x - 60; a.y = b.y; h.tick(1000 / 60); }
+  const d = got.find(m => m.t === 'dead'); assert.equal(d.by, b.id); assert.equal(d.how, 'claw'); assert.equal(d.why[0].how, 'claw'); assert.ok(d.why[0].amt > 400); assert.equal(me.id, d.id);
 });
