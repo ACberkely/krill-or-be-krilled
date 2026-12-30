@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krill or Be Krilled</title>
+<meta name="description" content="A rare-answer trivia game that ends in a fight. Everyone gets the same question, rarer answers win better gear, and after ten rounds you battle it out in the trench.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f6f82">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23062a36'/%3E%3Cpath d='M24 9c-9-4-18 1-17 9 1 6 8 8 13 5' fill='none' stroke='%23ff6b4a' stroke-width='6' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='9' r='2' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="sea" aria-hidden="true"></canvas>
+<main id="ui"></main>
+<div id="hud" hidden></div>
+<button id="mute" type="button" aria-label="Sound on"></button>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This game needs JavaScript.</noscript>
+<script src="js/questions.js"></script>
+<script src="js/answers.js"></script>
+<script src="js/gear.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/bots.js"></script>
+<script src="js/host.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="js/net.js"></script>
+<script src="js/art.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
